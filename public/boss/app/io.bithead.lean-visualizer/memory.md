@@ -28,7 +28,12 @@ Flows that replace the board write the previous state back with
 `PUT /model`. Finished work in a spec names the fixture `finished-work-empty`
 through `PUT /api/debug/uitests/jira/{bundle}`, cleared when the spec ends.
 An Employee granted from Settings is refused until the app is on their
-session. This slice has no OS work.
+session. This slice has no OS work. A deprioritization line is copied onto
+each later snapshot while the feature it names is still ahead, is on a lane,
+or has left the board. The date stays the day it was first written. Days
+refresh from that feature's estimate while it remains, and freeze once it is
+gone. The line drops when that feature moves below the sync line or behind
+the feature that logged it, and a later departure does not bring it back.
 
 `index.html` is the old page. Stage 1 deletes it. It is not a client, and no route
 stays open so that it can keep calling. The plan decides the windows and the routes.

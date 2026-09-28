@@ -770,7 +770,8 @@ def test_snapshot(monkeypatch):
         shrunk = feature("alpha", "Alpha", units=8, color="#111111")
         saved = lv.upsert_model_row(conn, board([beta, shrunk, divider()]), saved.revision)
         fell = lv.take_snapshot(conn, "snapshot")
-        assert [item.kind for item in entries(fell, "alpha")] == [], "it: no units entry"
+        assert [item.kind for item in entries(fell, "alpha")].count("units") == 0, "it: no units entry"
+        assert kind(fell, "alpha", "sequence").aheadName == "Beta", "it: the deprioritization stays while that feature is still ahead"
 
         # describe: a blockage span is new
         began = date.today().isoformat()
@@ -786,7 +787,8 @@ def test_snapshot(monkeypatch):
         assert blockage.blockageId == "block-1", "it: one blockage entry"
         assert blockage.endedOn == "", "it: the end is still open"
         again = lv.take_snapshot(conn, "snapshot")
-        assert entries(again, "alpha") == [], "it: the next snapshot does not write a second entry for that span"
+        assert [item.kind for item in entries(again, "alpha")].count("blockage") == 0, "it: the next snapshot does not write a second entry for that span"
+        assert kind(again, "alpha", "sequence").aheadName == "Beta", "it: an unchanged snapshot keeps the deprioritization"
 
         # describe: the span was open and now has an end date
         ended = date.today().isoformat()
@@ -1007,5 +1009,107 @@ def test_snapshot(monkeypatch):
 
         # describe: the caller is an Employee
         assert status_of(lv.post_snapshots) == 403, "it: POST /snapshots is refused"
+
+        # describe: a feature that stepped ahead leaves the board
+        # The snapshot date is the process clock. The test sets it so a later
+        # snapshot can be told from the day the reorder was first written.
+        snap = sys.modules[lv.take_snapshot.__module__]
+
+        def at(day):
+            def _now():
+                return datetime(day.year, day.month, day.day, 9, 0, 0)
+            return _now
+
+        monkeypatch.setattr(snap, "local_now", at(date(2026, 9, 1)))
+        conn7, saved7 = open_board(board([
+            feature("alpha", "Shown", issueKey="FR-445"),
+            feature("beta", "Later", issueKey="FR-329"),
+            divider(),
+        ]))
+        try:
+            lv.take_snapshot(conn7, "snapshot")
+            saved7 = lv.upsert_model_row(conn7, board([
+                feature("jump", "Jumped", issueKey="FR-456", manualEstWeeks=3),
+                feature("alpha", "Shown", issueKey="FR-445"),
+                feature("beta", "Later", issueKey="FR-329"),
+                divider(),
+            ]), saved7.revision)
+            logged = lv.take_snapshot(conn7, "snapshot")
+            line = kind(logged, "alpha", "sequence")
+            assert line.note == "Reprioritized behind FR-456: Jumped.", "it: the line names the feature that stepped ahead"
+            assert line.days == 21, "it: the days are that feature's estimate"
+            assert line.createdOn == "2026-09-01", "it: the date is the day the reorder was snapshotted"
+            assert kind(logged, "beta", "sequence").days == 21, "it: a feature further back records the same estimate"
+
+            monkeypatch.setattr(snap, "local_now", at(date(2026, 9, 2)))
+            saved7 = lv.upsert_model_row(conn7, board([
+                feature("jump", "Jumped", issueKey="FR-456", manualEstWeeks=4),
+                feature("alpha", "Shown", issueKey="FR-445"),
+                feature("beta", "Later", issueKey="FR-329"),
+                divider(),
+            ]), saved7.revision)
+            refreshed = lv.take_snapshot(conn7, "snapshot")
+            held = kind(refreshed, "alpha", "sequence")
+            assert held.createdOn == "2026-09-01", "it: a later snapshot keeps the original date"
+            assert held.days == 28, "it: the days refresh while that feature is still on the board"
+
+            monkeypatch.setattr(snap, "local_now", at(date(2026, 9, 3)))
+            saved7 = lv.upsert_model_row(conn7, board([
+                feature("alpha", "Shown", issueKey="FR-445"),
+                feature("beta", "Later", issueKey="FR-329"),
+                divider(),
+            ], held=feature("jump", "Jumped", issueKey="FR-456", manualEstWeeks=4)), saved7.revision)
+            on_lane = lv.take_snapshot(conn7, "snapshot")
+            assert kind(on_lane, "alpha", "sequence").createdOn == "2026-09-01", "it: the line stays while that feature is on a lane"
+            assert kind(on_lane, "alpha", "sequence").days == 28, "it: the days still follow its estimate"
+
+            monkeypatch.setattr(snap, "local_now", at(date(2026, 9, 4)))
+            saved7 = lv.upsert_model_row(conn7, board([
+                feature("alpha", "Shown", issueKey="FR-445"),
+                feature("beta", "Later", issueKey="FR-329"),
+                divider(),
+            ]), saved7.revision)
+            left = lv.take_snapshot(conn7, "snapshot")
+            kept_line = kind(left, "alpha", "sequence")
+            assert kept_line.note == "Reprioritized behind FR-456: Jumped.", "it: the line stays after that feature leaves the board"
+            assert kept_line.createdOn == "2026-09-01", "it: the date stays the day it happened"
+            assert kept_line.days == 28, "it: the days stay at the last estimate"
+            assert kind(left, "beta", "sequence").note == "Reprioritized behind FR-456: Jumped.", "it: a feature further back keeps the line too"
+            assert [item.featureId for item in left.finished] == ["jump"], "it: the feature that left is finished"
+            assert entries(left, "jump") == [], "it: a finished feature is not a log row"
+        finally:
+            conn7.close()
+
+        # describe: the feature that stepped ahead moves below the sync line
+        conn8, saved8 = open_board(board([
+            feature("alpha", "Shown", issueKey="FR-445"),
+            divider(),
+            feature("jump", "Jumped", issueKey="FR-456"),
+        ]))
+        try:
+            lv.take_snapshot(conn8, "snapshot")
+            saved8 = lv.upsert_model_row(conn8, board([
+                feature("jump", "Jumped", issueKey="FR-456"),
+                feature("alpha", "Shown", issueKey="FR-445"),
+                divider(),
+            ]), saved8.revision)
+            lv.take_snapshot(conn8, "snapshot")
+            saved8 = lv.upsert_model_row(conn8, board([
+                feature("alpha", "Shown", issueKey="FR-445"),
+                divider(),
+                feature("jump", "Jumped", issueKey="FR-456"),
+            ]), saved8.revision)
+            dropped = lv.take_snapshot(conn8, "snapshot")
+            assert [item.kind for item in entries(dropped, "alpha")].count("sequence") == 0, "it: the line drops"
+            assert [item.featureId for item in dropped.finished] == [], "it: the feature is still on the board"
+
+            saved8 = lv.upsert_model_row(conn8, board([
+                feature("alpha", "Shown", issueKey="FR-445"),
+                divider(),
+            ]), saved8.revision)
+            gone = lv.take_snapshot(conn8, "snapshot")
+            assert [item.kind for item in entries(gone, "alpha")].count("sequence") == 0, "it: leaving the board afterwards does not bring the line back"
+        finally:
+            conn8.close()
     finally:
         config.login_enabled = previous_login

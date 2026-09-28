@@ -143,6 +143,8 @@ CREATE TABLE IF NOT EXISTS priority_snapshot_finished (
 
 **Sequence.** The note says it was reprioritized and names one feature, with its issue key and title. Ahead means earlier in the backlog above the sync line. The feature already on a lane counts only when it is placed on that lane in this snapshot. A feature that was already there, and backlog items the scheduler merely deals onto that lane, are not a new deprioritization. A feature gets one such note for every feature that is ahead of it now and was not ahead of it in the previous snapshot. Moving a feature up writes that note on every feature now behind it, whether or not it came from below the sync line, and writes nothing on the feature that moved up. Moving a feature down, including from a lane back to the backlog, writes that note on the feature that moved, once for each feature it fell behind, and writes nothing on the features that only moved up because of it. `days` is the estimate of the feature named in the note: a manual week count times 7, or remaining units divided by that feature's weekly rate, times 7, rounded the way a finish date is rounded. The same number is on every feature behind that one. `days` is empty when that feature has no manual weeks and no remaining units at a known rate. The moved finish stays on the board and is not added into Total impacted days.
 
+A sequence line is copied onto each later snapshot while the feature it names is still ahead, is on a lane, or has left the board. The report shows the latest snapshot, so the copy is what keeps the reason visible after that feature is finished. `began_on` stays the day the line was first written. `days` refreshes from that feature's current estimate while it is still on the board, and stays at the last stored number once it is gone. The earlier snapshot's row is left as written. The line is dropped when that feature is still on the board and is no longer ahead: it moved below the sync line, or it sits further back in the backlog. A line the previous snapshot already dropped is not written again when the feature later leaves the board.
+
 **Units.** `remaining_units` grew. `units_added` is the growth. `days` uses the same rate and rounding. A drop in remaining units is completed work and writes no entry.
 
 **Blockage.** Each span on the feature. The first snapshot that sees the span writes one `blockage` entry with `beganOn`, `endedOn`, `note`, and `days`. `days` is `endedOn - beganOn` when the end is set, otherwise snapshot date minus `beganOn`. A later snapshot does not write a second entry for that `blockage_id`. If the first entry had an empty `endedOn` and this snapshot has the end date, that entry's `endedOn` and `days` are filled in. The note and the begin date stay as first written.
@@ -184,6 +186,8 @@ CREATE TABLE IF NOT EXISTS priority_snapshot_finished (
 - describe: a tracked feature is gone from the board. it: it is in the finished list and not in the log.
 - describe: a tracked feature moved below the sync line. it: it is in neither list.
 - describe: the caller is an Employee. it: `POST /snapshots` is refused.
+- describe: a feature that stepped ahead leaves the board. it: the line stays on the features it set back, with the original date and the last estimate, including after it spent a snapshot on a lane.
+- describe: the feature that stepped ahead moves below the sync line. it: the line drops. it: leaving the board afterwards does not bring the line back.
 
 ## Stage 4 — Backend Implementation
 

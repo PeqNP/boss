@@ -41,7 +41,14 @@ def take_snapshot(conn: sqlite3.Connection, source: str) -> MaterialLog:
     raw_entries: List[Dict[str, Any]] = []
     finished: List[FinishedFeature] = []
     if previous_row is not None:
-        raw_entries, finished = _diff(conn, current, previous, created_on, snapshot_id)
+        prior_sequences: Dict[str, List[sqlite3.Row]] = {}
+        for old in read_priority_log_entries(conn, int(previous_row["id"])):
+            if str(old["kind"]) != "sequence":
+                continue
+            prior_sequences.setdefault(str(old["feature_id"]), []).append(old)
+        raw_entries, finished = _diff(
+            conn, current, previous, created_on, snapshot_id, prior_sequences,
+        )
         for entry in raw_entries:
             if entry.get("update"):
                 update_priority_blockage_entry(
@@ -148,6 +155,7 @@ def _diff(
     previous: Dict[str, sqlite3.Row],
     created_on: str,
     snapshot_id: int,
+    prior_sequences: Dict[str, List[sqlite3.Row]],
 ) -> tuple[List[Dict[str, Any]], List[FinishedFeature]]:
     entries: List[Dict[str, Any]] = []
     finished: List[FinishedFeature] = []
@@ -158,7 +166,9 @@ def _diff(
         if prior is None or str(prior["placement"]) not in TRACKED:
             entries.append(_entry(row, "entered", created_on, note="Entered the queue."))
             continue
-        _deprioritized(current, previous, row, entries, created_on)
+        _deprioritized(
+            current, previous, row, prior_sequences.get(feature_id, []), entries, created_on,
+        )
         remaining = int(row["remaining_units"])
         prior_remaining = int(prior["remaining_units"] or 0)
         if remaining > prior_remaining:
@@ -191,37 +201,85 @@ def _diff(
     return entries, finished
 
 
-def _deprioritized(current, previous, row, entries, created_on) -> bool:
-    """Log each feature this one is now behind, and was not behind before.
+def _deprioritized(current, previous, row, prior_sequences, entries, created_on) -> bool:
+    """Log each feature this one is now behind, and keep that line.
 
-    Moving a feature up writes that note on everyone it passed, including
-    features further down the queue. Moving it down writes the note on the
-    feature itself, once per feature it fell behind. A feature that only
-    moved up has nothing new in front of it, so it gets no line.
+    A line stays on later snapshots while that feature is still ahead, while
+    it sits on a lane, and after it leaves the board. It drops when the
+    feature is still on the board and is no longer ahead, including when it
+    is moved below the sync line. Days stay with the original line once the
+    feature is gone, and refresh from its estimate while it is still here.
+    The date stays the day the line was first written.
     """
     feature_id = row["feature_id"]
     if feature_id not in previous or str(previous[feature_id]["placement"]) not in TRACKED:
         return False
-    gained = _ahead_ids(current, feature_id) - _ahead_ids(previous, feature_id)
+    new_ahead = _ahead_ids(current, feature_id)
+    old_ahead = _ahead_ids(previous, feature_id)
     head = _new_lane_feature(current, previous, row)
     if head is not None:
-        gained.add(head)
+        new_ahead = set(new_ahead)
+        new_ahead.add(head)
+    kept = set()
     wrote = False
-    for other_id in sorted(gained):
+    for old in prior_sequences:
+        ahead_id = str(old["ahead_feature_id"] or "")
+        if ahead_id == "" or not _still_explains(current, ahead_id, new_ahead):
+            continue
+        source = current.get(ahead_id)
+        if source is not None:
+            note = f"Reprioritized behind {_label(source)}."
+            name = str(source["name"] or "")
+            days = _impact_days(source)
+        else:
+            note = str(old["note"] or "")
+            name = str(old["ahead_name"] or "")
+            days = None if old["days"] is None else int(old["days"])
+        when = str(old["began_on"] or created_on)
+        entries.append(_entry(
+            row,
+            "sequence",
+            when,
+            note=note,
+            ahead_feature_id=ahead_id,
+            ahead_name=name,
+            days=days,
+            began_on=when,
+        ))
+        kept.add(ahead_id)
+        wrote = True
+    for other_id in sorted(new_ahead - old_ahead):
+        if other_id in kept:
+            continue
         other = current.get(other_id)
-        source = other if other is not None else previous[other_id]
-        name = str(source["name"] or "")
+        if other is None:
+            continue
         entries.append(_entry(
             row,
             "sequence",
             created_on,
-            note=f"Reprioritized behind {_label(source)}.",
+            note=f"Reprioritized behind {_label(other)}.",
             ahead_feature_id=other_id,
-            ahead_name=name,
-            days=_impact_days(other) if other is not None else None,
+            ahead_name=str(other["name"] or ""),
+            days=_impact_days(other),
+            began_on=created_on,
         ))
         wrote = True
     return wrote
+
+def _still_explains(current, ahead_id, new_ahead) -> bool:
+    """Keep the line while the named feature still accounts for the delay.
+
+    Gone from the board, still earlier in the backlog, or on a lane: keep
+    it. Below the sync line, or further back in the backlog: drop it. A
+    line the previous snapshot already dropped is not here to restore.
+    """
+    source = current.get(ahead_id)
+    if source is None:
+        return True
+    if ahead_id in new_ahead:
+        return True
+    return str(source.get("placement") or "") == "track"
 
 def _impact_days(row) -> int | None:
     """Days from the feature in front. Blank when that feature has no estimate."""
@@ -390,7 +448,7 @@ def _log(conn: sqlite3.Connection, snapshot_id: int, saved_at: str, previous_sav
             aheadName=str(row["ahead_name"] or ""),
             unitsAdded=int(row["units_added"] or 0),
             blockageId=str(row["blockage_id"] or ""),
-            createdOn=saved_at[:10],
+            createdOn=str(row["began_on"] or "") if str(row["kind"]) == "sequence" and str(row["began_on"] or "") else saved_at[:10],
             endedOn=str(row["ended_on"] or ""),
             note=str(row["note"] or ""),
             days=None if row["days"] is None else int(row["days"]),

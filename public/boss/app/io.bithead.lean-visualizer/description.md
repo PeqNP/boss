@@ -23,7 +23,7 @@ The capacity report is a view in the same app. An employee opens on the report a
 
 - Planned versus unplanned work, per operator, for the last eight complete weeks and for the stored history.
 - Allocation by strategic pillar. The pillars are Growth / Acquisition, New Features / Retention, Tech Debt / Stability, and Process Efficiency / Cost Savings, read from the Strategic Pillar field on the feature request. A feature with no pillar is Unassigned and stays on the report. A feature with more than one pillar counts in each. Process Efficiency / Cost Savings is the work that saves time or reduces operational effort. New Features / Retention and Growth / Acquisition are the work that improves the client experience. Tech Debt / Stability is capacity spent keeping the product working.
-- Material changes since the previous priority snapshot. An admin saves a snapshot when the order is settled, and saving a release checkpoint saves one too. The log names a reorder, added units, a blockage, or a slower lane. A finished feature request is not a row.
+- Material changes since the previous priority snapshot. An admin saves a snapshot when the order is settled, and saving a release checkpoint saves one too. The log names a reorder, added units, or a blockage. A reorder line stays on the features it set back after the feature that stepped ahead leaves the board, and it drops when that feature moves below the sync line. A finished feature request is not itself a row.
 
 The look back covers the stored weekly throughput and the feature requests finished over that stretch, grouped by pillar. The priority log starts with the second snapshot.
 
