@@ -174,6 +174,29 @@ async def load_snapshot(name: str, bundle: Optional[str] = None):
 class JiraFixtureName(BaseModel):
     fixture: str
 
+class SnapshotMark(BaseModel):
+    afterId: int
+
+def _snapshot_app(bundle: str):
+    """An app that can drop priority photographs taken during a UI test."""
+    if not is_enabled():
+        raise HTTPException(status_code=404, detail="Not found.")
+    module = sys.modules.get(bundle)
+    if module is None or not hasattr(module, "latest_priority_snapshot_id"):
+        raise HTTPException(status_code=404, detail=f"No priority snapshots for ({bundle}).")
+    return module
+
+@router.get("/priority-snapshots/{bundle}", response_model=SnapshotMark)
+async def priority_snapshot_mark(bundle: str) -> SnapshotMark:
+    """The newest snapshot id, so a test can delete only what it adds."""
+    return SnapshotMark(afterId=_snapshot_app(bundle).latest_priority_snapshot_id())
+
+@router.post("/priority-snapshots/{bundle}/trim", response_model=DebugResult)
+async def trim_priority_snapshots(bundle: str, body: SnapshotMark) -> DebugResult:
+    """Delete snapshots taken after `afterId`. The board is not touched."""
+    _snapshot_app(bundle).forget_priority_snapshots_after(body.afterId)
+    return DebugResult(apps=[bundle])
+
 def _jira_app(bundle: str):
     if not is_enabled():
         raise HTTPException(status_code=404, detail="Not found.")

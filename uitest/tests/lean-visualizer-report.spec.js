@@ -12,11 +12,13 @@
  */
 
 import { test, expect } from "@playwright/test";
-import { signInAsAdmin, bootBOSS, openApplication, windowByTitle,
-         clickMenuItem, closeAll } from "../lib/boss.js";
+import { signInAsAdmin, signInAs, bootBOSS, openApplication, windowByTitle,
+         clickMenuItem, account, ensureAccount, closeAll } from "../lib/boss.js";
 
 const BUNDLE = "io.bithead.lean-visualizer";
 const API = `/api/${BUNDLE}`;
+const DEBUG = "/api/debug/uitests";
+const EMPLOYEE = account("lean-employee");
 
 const PILLARS = [
   "Growth / Acquisition",
@@ -49,6 +51,66 @@ const FIXTURE = {
 /** The board as it was before this file replaced it. */
 let original = null;
 
+/** Snapshots taken after this id belong to the test. */
+let snapshotMark = null;
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string|number} userId
+ */
+async function grantEmployee(page, userId) {
+  const tree = await (await page.request.get("/account/acl-tree")).json();
+  const app = tree.tree.apps.find((item) => item.name === BUNDLE);
+  expect(app, "Lean Visualizer is not in the ACL tree").toBeTruthy();
+  const employee = app.roles.find((role) => role.name === "Employee");
+  const admin = app.roles.find((role) => role.name === "Admin");
+  expect(employee, "the Employee role was not registered").toBeTruthy();
+  const granted = await page.request.post("/account/assign-acl", {
+    data: {
+      userId: parseInt(userId, 10),
+      bundleId: BUNDLE,
+      issueLicense: true,
+      addRoles: [employee.id],
+      removeRoles: admin ? [admin.id] : []
+    }
+  });
+  expect(granted.ok(), await granted.text()).toBe(true);
+}
+
+/**
+ * Two snapshots with the door moved behind another feature, and a blockage.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+async function seedChange(page) {
+  const model = await readModel(page);
+  const state = structuredClone(model.state);
+  const wall = {
+    kind: "feature",
+    id: "feat-wall",
+    issueKey: "FR-9002",
+    name: "Paint the wall",
+    units: 4,
+    completedUnits: 0,
+    manualEstWeeks: 0,
+    done: false,
+    color: "#225522",
+    pinnedTrackId: null,
+    jiraIssueType: "Epic"
+  };
+  await body(await page.request.post(`${API}/snapshots`), "POST /snapshots");
+  state.backlog = [wall, ...state.backlog];
+  state.backlog[1].blockages = [{
+    id: "b-door",
+    beganOn: "2026-09-28",
+    endedOn: "",
+    note: "Waiting on the vendor beta."
+  }];
+  const written = await writeModel(page, model.revision, state);
+  await body(await page.request.post(`${API}/snapshots`), "POST /snapshots");
+  return written;
+}
+
 /**
  * @param {import('@playwright/test').APIResponse} response
  * @param {string} what
@@ -78,6 +140,11 @@ async function writeModel(page, revision, state) {
 test.describe("the capacity report @window", () => {
   test.beforeEach(async ({ page }) => {
     await signInAsAdmin(page);
+    const mark = await body(
+      await page.request.get(`${DEBUG}/priority-snapshots/${BUNDLE}`),
+      "snapshot mark"
+    );
+    snapshotMark = mark.afterId;
     const model = await readModel(page);
     original = model.state;
     await writeModel(page, model.revision, FIXTURE);
@@ -85,6 +152,13 @@ test.describe("the capacity report @window", () => {
 
   test.afterEach(async ({ page }) => {
     await closeAll(page, [BUNDLE]);
+    await signInAsAdmin(page);
+    if (snapshotMark !== null) {
+      await body(await page.request.post(`${DEBUG}/priority-snapshots/${BUNDLE}/trim`, {
+        data: { afterId: snapshotMark }
+      }), "trim snapshots");
+      snapshotMark = null;
+    }
     if (original === null) {
       return;
     }
@@ -118,5 +192,40 @@ test.describe("the capacity report @window", () => {
     }
 
     await expect(report.locator("button[name='checkpoint']")).toBeVisible();
+    await expect(report.locator("button[name='snapshot']")).toBeVisible();
+  });
+
+  test("a feature log opens from the material changes", async ({ page }) => {
+    await seedChange(page);
+    await bootBOSS(page);
+    await openApplication(page, BUNDLE);
+    await clickMenuItem(page, "go-menu", "Capacity report");
+    const report = windowByTitle(page, "Capacity report");
+    const door = report.locator("table[name='changes'] tr", { hasText: "FR-9001" });
+    await door.getByRole("button", { name: "Log" }).click();
+    const log = windowByTitle(page, "Log");
+    await expect(log.locator("table[name='logs']")).toContainText("Reprioritized behind Paint the wall.");
+    await expect(log.locator("table[name='logs']")).toContainText("Waiting on the vendor beta.");
+    await expect(log.locator("table[name='logs']")).toContainText("TBD");
+    await expect(log.locator("table[name='logs']")).toContainText("—");
+    await log.getByRole("button", { name: "Close" }).click();
+    await expect(log).toBeHidden();
+  });
+
+  test("an employee sees the log without Save Snapshot", async ({ page }) => {
+    await seedChange(page);
+    await ensureAccount(page, EMPLOYEE);
+    const users = await (await page.request.get("/account/users")).json();
+    const user = users.users.find((item) => item.name === EMPLOYEE.email);
+    expect(user, "the employee account was not created").toBeTruthy();
+    await grantEmployee(page, user.id);
+    await signInAs(page, EMPLOYEE);
+    await bootBOSS(page);
+    await openApplication(page, BUNDLE);
+    const report = windowByTitle(page, "Capacity report");
+    await expect(report.locator("button[name='snapshot']")).toBeHidden();
+    await report.locator("table[name='changes'] tr", { hasText: "FR-9001" })
+      .getByRole("button", { name: "Log" }).click();
+    await expect(windowByTitle(page, "Log")).toContainText("Reprioritized behind Paint the wall.");
   });
 });

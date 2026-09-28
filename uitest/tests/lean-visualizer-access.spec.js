@@ -81,6 +81,7 @@ test.describe("who opens what @window", () => {
       "Finished work",
       "Releases",
       "Save Checkpoint",
+      "Save Snapshot",
       "Schedule"
     ]);
   });

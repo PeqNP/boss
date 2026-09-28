@@ -11,7 +11,8 @@ migration `1.1.0` creates the priority snapshot tables. The model schema
 version stays `1`. Stage 3 is done: `test_snapshot` covers the diff, and
 `take_snapshot` implements it. Stage 4 is done: `GET /report` no longer
 returns the fourteen-day change list. Stage 6 is done: the diff stays in `lib/snapshot.py` and its statements stay
-in `db.py`. Next is Stage 8, the UI coverage for the log. Every route
+in `db.py`. Stage 8 is done: the report spec opens a feature log, and the
+board spec opens Blocked above the sync line. Every route
 requires a role. The routes are live and the board, schedule, report, and
 checkpoint call them. The rate, the schedule, pillars, the board save, the
 fourteen-day change, who may call a route, and checkpoint credits are tested.

@@ -114,4 +114,40 @@ test.describe("the board saves and reads back @window", () => {
     const again = windowByTitle(page, "Board");
     await expect(again.locator("[data-role='operator-name']")).toHaveText("Ada Renamed");
   });
+
+  test("Blocked opens above the sync line and is absent below it", async ({ page }) => {
+    const model = await readModel(page);
+    const state = structuredClone(model.state);
+    state.backlog.push({
+      kind: "system-divider",
+      id: "system-sync-divider",
+      name: "Any task below this line will not have its work unit counts queried.",
+      color: "#ffe7c2"
+    });
+    state.backlog.push({
+      kind: "feature",
+      id: "feat-below",
+      issueKey: "FR-9002",
+      name: "Store the ladder",
+      units: 1,
+      completedUnits: 0,
+      manualEstWeeks: 0,
+      done: false,
+      color: "#999999",
+      pinnedTrackId: null,
+      jiraIssueType: "Epic"
+    });
+    await writeModel(page, model.revision, state);
+
+    const board = await openBoard(page);
+    const door = board.locator("table[name='backlog'] tr", { hasText: "FR-9001" });
+    await door.getByRole("button", { name: "Blocked" }).click();
+    const blockage = windowByTitle(page, "Blocked");
+    await expect(blockage.locator("textarea[name='note']")).toBeVisible();
+    await blockage.locator(".close-button").click();
+    await expect(blockage).toBeHidden();
+
+    const below = board.locator("table[name='backlog'] tr", { hasText: "FR-9002" });
+    await expect(below.getByRole("button", { name: "Blocked" })).toHaveCount(0);
+  });
 });

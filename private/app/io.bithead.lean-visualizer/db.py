@@ -314,6 +314,27 @@ def read_latest_priority_snapshot(conn: sqlite3.Connection):
         "SELECT id, saved_at, source FROM priority_snapshots ORDER BY id DESC LIMIT 1"
     ).fetchone()
 
+def latest_priority_snapshot_id() -> int:
+    """The newest snapshot id, or 0 when none exist. UI tests use this as a watermark."""
+    conn = get_model_db_connection()
+    try:
+        row = read_latest_priority_snapshot(conn)
+        return 0 if row is None else int(row["id"])
+    finally:
+        conn.close()
+
+def forget_priority_snapshots_after(after_id: int) -> None:
+    """Delete photographs taken after `after_id`. The board itself is left alone."""
+    conn = get_model_db_connection()
+    try:
+        conn.execute("DELETE FROM priority_log_entries WHERE snapshot_id > ?", (after_id,))
+        conn.execute("DELETE FROM priority_snapshot_features WHERE snapshot_id > ?", (after_id,))
+        conn.execute("DELETE FROM priority_snapshot_finished WHERE snapshot_id > ?", (after_id,))
+        conn.execute("DELETE FROM priority_snapshots WHERE id > ?", (after_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
 def read_prior_snapshot_saved_at(conn: sqlite3.Connection, snapshot_id: int) -> str | None:
     row = conn.execute(
         "SELECT saved_at FROM priority_snapshots WHERE id < ? ORDER BY id DESC LIMIT 1",
