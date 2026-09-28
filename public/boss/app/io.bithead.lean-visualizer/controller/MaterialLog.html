@@ -39,14 +39,17 @@
         body.innerHTML = "";
         let total = 0;
         for (const entry of rows) {
-          const days = Number(entry.days) || 0;
-          total += days;
+          const known = entry.days !== null && entry.days !== undefined && entry.days !== "";
+          const days = known ? Number(entry.days) : null;
+          if (known) {
+            total += days;
+          }
           const note = String(entry.note || "");
           const tr = document.createElement("tr");
           tr.innerHTML = "<td class=\"when\">" + escapeHtml(entry.createdOn || "") + "</td>"
             + (showEnd ? "<td class=\"when\">" + escapeHtml(endText(entry)) + "</td>" : "")
             + "<td class=\"note\"><span class=\"log-note\">" + escapeHtml(note) + "</span></td>"
-            + "<td class=\"days\">" + days + "</td>";
+            + "<td class=\"days\">" + (known ? days : "") + "</td>";
           body.appendChild(tr);
           const label = tr.querySelector(".log-note");
           if (!isEmpty(note)) {

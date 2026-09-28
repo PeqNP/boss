@@ -709,6 +709,9 @@ def entries(log, feature_id):
 def kind(log, feature_id, name):
     return next(item for item in entries(log, feature_id) if item.kind == name)
 
+def _behind(log, feature_id):
+    return {item.aheadName for item in entries(log, feature_id) if item.kind == "sequence"}
+
 
 def test_snapshot(monkeypatch):
     alpha = feature("alpha", "Alpha", issueKey="AL-1", units=10, color="#111111")
@@ -755,7 +758,7 @@ def test_snapshot(monkeypatch):
         order = lv.take_snapshot(conn, "snapshot")
         sequence = kind(order, "alpha", "sequence")
         assert sequence.aheadName == "Beta", "it: a sequence entry names that feature"
-        assert sequence.days == 0, "it: a reprioritization adds no days"
+        assert sequence.days is None, "it: a reprioritization with no estimate leaves days blank"
 
         # describe: remaining units grew
         grown = feature("alpha", "Alpha", units=15, color="#111111")
@@ -808,9 +811,7 @@ def test_snapshot(monkeypatch):
         lv.take_snapshot(conn, "snapshot")
         lv.record_operator_week(conn, "Ada", sunday, 14, 0)
         rated = lv.take_snapshot(conn, "snapshot")
-        rate_entry = kind(rated, "paced", "rate")
-        assert rate_entry.days != 0, "it: a rate entry"
-        assert rate_entry.previousRate != rate_entry.rate, "it: the weekly rate changed"
+        assert entries(rated, "paced") == [], "it: a lane rate change is not a log line"
 
         # describe: the finish date moved and the order also changed
         saved = lv.upsert_model_row(
@@ -825,7 +826,7 @@ def test_snapshot(monkeypatch):
             saved.revision,
         )
         both = lv.take_snapshot(conn, "snapshot")
-        assert kind(both, "paced", "sequence").days == 0, "it: a sequence entry"
+        assert kind(both, "paced", "sequence").days == 4, "it: the days are the estimate of the feature in front"
         assert [item.kind for item in entries(both, "paced")].count("rate") == 0, "it: no rate entry"
 
         # describe: a tracked feature is gone from the board
@@ -890,7 +891,7 @@ def test_snapshot(monkeypatch):
             assert [item.kind for item in entries(jumped, "delta")] == ["entered"], "it: the feature that jumped the line entered the queue"
             assert kind(jumped, "alpha", "sequence").aheadName == "Delta", "it: the feature now directly behind it was deprioritized"
             assert kind(jumped, "beta", "sequence").aheadName == "Delta", "it: a feature further back was deprioritized too"
-            assert kind(jumped, "beta", "sequence").days == 0, "it: that deprioritization adds no days"
+            assert kind(jumped, "beta", "sequence").days is None, "it: that deprioritization has no estimate yet"
         finally:
             conn2.close()
 
@@ -973,6 +974,36 @@ def test_snapshot(monkeypatch):
             assert entries(returned, "alpha") == [], "it: a feature left ahead on the queue has no deprioritization"
         finally:
             conn5.close()
+
+        state = board([
+            feature("w", "Auto", issueKey="FR-100"),
+            feature("y", "Shown", issueKey="FR-445"),
+            feature("x", "Filters", issueKey="FR-200"),
+            feature("z", "Later", issueKey="FR-329"),
+            divider(),
+            feature("n", "Jumped", issueKey="FR-456"),
+        ], held=feature("head", "Steady", issueKey="FR-402"))
+        state["tracks"].append(track("track_b", "Mobile"))
+        conn6, saved6 = open_board(state)
+        try:
+            lv.take_snapshot(conn6, "snapshot")
+            moved = board([
+                feature("w", "Auto", issueKey="FR-100"),
+                feature("n", "Jumped", issueKey="FR-456"),
+                feature("y", "Shown", issueKey="FR-445"),
+                feature("x", "Filters", issueKey="FR-200"),
+                feature("z", "Later", issueKey="FR-329"),
+                divider(),
+            ], held=feature("head", "Steady", issueKey="FR-402"))
+            moved["tracks"].append(track("track_b", "Mobile"))
+            saved6 = lv.upsert_model_row(conn6, moved, saved6.revision)
+            logged = lv.take_snapshot(conn6, "snapshot")
+            assert _behind(logged, "y") == {"Jumped"}, "it: only the feature placed in front is logged"
+            assert kind(logged, "y", "sequence").note == "Reprioritized behind FR-456: Jumped.", "it: the log names the issue key and the title"
+            assert _behind(logged, "z") == {"Jumped"}, "it: a feature further back logs only that same feature"
+            assert entries(logged, "head") == [], "it: the feature already on the lane is not a new deprioritization"
+        finally:
+            conn6.close()
 
         # describe: the caller is an Employee
         assert status_of(lv.post_snapshots) == 403, "it: POST /snapshots is refused"

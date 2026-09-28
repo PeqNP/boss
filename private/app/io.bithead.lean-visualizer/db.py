@@ -323,15 +323,16 @@ def latest_priority_snapshot_id() -> int:
     finally:
         conn.close()
 
-def forget_priority_snapshots_after(after_id: int) -> None:
+def forget_priority_snapshots_after(after_id: int) -> int:
     """Delete photographs taken after `after_id`. The board itself is left alone."""
     conn = get_model_db_connection()
     try:
         conn.execute("DELETE FROM priority_log_entries WHERE snapshot_id > ?", (after_id,))
         conn.execute("DELETE FROM priority_snapshot_features WHERE snapshot_id > ?", (after_id,))
         conn.execute("DELETE FROM priority_snapshot_finished WHERE snapshot_id > ?", (after_id,))
-        conn.execute("DELETE FROM priority_snapshots WHERE id > ?", (after_id,))
+        cursor = conn.execute("DELETE FROM priority_snapshots WHERE id > ?", (after_id,))
         conn.commit()
+        return int(cursor.rowcount)
     finally:
         conn.close()
 

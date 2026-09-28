@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Empty Lean Visualizer priority snapshots. The board stays.
+
+Usage: bin/clear-lean-snapshots
+"""
+import os
+import sys
+
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(root, "private"), os.path.join(root, "private", "tests")]
+
+from libtest import get_app_module
+
+app = get_app_module("io.bithead.lean-visualizer")
+print(f"Removed {app.forget_priority_snapshots_after(0)} priority snapshots.")

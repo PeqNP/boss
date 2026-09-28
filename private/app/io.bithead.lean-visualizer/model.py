@@ -250,7 +250,7 @@ class MaterialLogEntry(BaseModel):
     createdOn: str = ""
     endedOn: str = ""
     note: str = ""
-    days: int = 0
+    days: int | None = None
     previousRate: float = 0
     rate: float = 0
 

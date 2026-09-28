@@ -10,7 +10,7 @@ from .board import (
     SYSTEM_DIVIDER_KIND,
     read_board_state,
 )
-from .schedule import build_schedule, feature_is_open
+from .schedule import build_schedule, feature_duration_days, feature_is_open
 from .time import local_now
 
 KIND_ORDER = ["entered", "sequence", "units", "blockage", "rate"]
@@ -73,41 +73,57 @@ def latest_log(conn: sqlite3.Connection) -> MaterialLog:
 
 def _photograph(state: Dict[str, Any], schedule) -> Dict[str, Dict[str, Any]]:
     above, below = _split_backlog(state.get("backlog") or [])
-    below_ids = {str(item.get("id") or "") for item in below}
-    rows: Dict[str, Dict[str, Any]] = {}
+    bars = {}
     for track in schedule.tracks:
-        tracked_bars = [
-            bar for bar in track.bars
-            if bar.featureId not in below_ids
-        ]
-        for position, bar in enumerate(tracked_bars):
-            feature = _feature_by_id(state, bar.featureId) or {}
-            ahead = tracked_bars[position - 1] if position else None
-            rows[bar.featureId] = _row(
-                feature or {"id": bar.featureId, "name": bar.name, "color": bar.color},
-                "track",
-                track.id,
-                track.name,
-                position,
-                "" if ahead is None else ahead.featureId,
-                "" if ahead is None else ahead.name,
-                bar.finishOn,
-                float(track.capacity),
-            )
-    backlog_only = [item for item in above if str(item.get("id") or "") not in rows]
-    for position, feature in enumerate(backlog_only):
+        for bar in track.bars:
+            bars[bar.featureId] = (track, bar)
+    rows: Dict[str, Dict[str, Any]] = {}
+    for raw in state.get("tracks") or []:
+        if not isinstance(raw, dict):
+            continue
+        feature = raw.get("feature") if isinstance(raw.get("feature"), dict) else None
+        if not feature_is_open(feature):
+            continue
         feature_id = str(feature.get("id") or "")
-        ahead = backlog_only[position - 1] if position else None
+        scheduled = bars.get(feature_id)
+        finish = scheduled[1].finishOn if scheduled is not None else ""
+        rate = float(scheduled[0].capacity) if scheduled is not None else 0
+        rows[feature_id] = _row(
+            feature,
+            "track",
+            str(raw.get("id") or ""),
+            str(raw.get("name") or ""),
+            0,
+            "",
+            "",
+            finish,
+            rate,
+        )
+    for position, feature in enumerate(above):
+        feature_id = str(feature.get("id") or "")
+        if feature_id in rows:
+            continue
+        scheduled = bars.get(feature_id)
+        track_id = ""
+        track_name = ""
+        finish = ""
+        rate = 0
+        if scheduled is not None:
+            track_id = scheduled[0].id
+            track_name = scheduled[0].name
+            finish = scheduled[1].finishOn
+            rate = float(scheduled[0].capacity)
+        ahead = above[position - 1] if position else None
         rows[feature_id] = _row(
             feature,
             "backlog",
-            "",
-            "",
+            track_id,
+            track_name,
             position,
             "" if ahead is None else str(ahead.get("id") or ""),
             "" if ahead is None else str(ahead.get("name") or ""),
-            "",
-            0,
+            finish,
+            rate,
         )
     for position, feature in enumerate(below):
         feature_id = str(feature.get("id") or "")
@@ -142,9 +158,7 @@ def _diff(
         if prior is None or str(prior["placement"]) not in TRACKED:
             entries.append(_entry(row, "entered", created_on, note="Entered the queue."))
             continue
-        wrote_cause = False
-        if _deprioritized(current, previous, row, entries, created_on):
-            wrote_cause = True
+        _deprioritized(current, previous, row, entries, created_on)
         remaining = int(row["remaining_units"])
         prior_remaining = int(prior["remaining_units"] or 0)
         if remaining > prior_remaining:
@@ -160,21 +174,7 @@ def _diff(
                 days=days,
                 rate=rate,
             ))
-            wrote_cause = True
-        if _blockages(conn, row, created_on, snapshot_id, entries):
-            wrote_cause = True
-        finish = row["finish_on"]
-        prior_finish = str(prior["finish_on"] or "")
-        if not wrote_cause and finish != "" and prior_finish != "" and finish != prior_finish:
-            entries.append(_entry(
-                row,
-                "rate",
-                created_on,
-                note=f"The lane's rate changed from {float(prior['weekly_rate']):g} to {float(row['weekly_rate']):g}.",
-                days=(date.fromisoformat(finish) - date.fromisoformat(prior_finish)).days,
-                previous_rate=float(prior["weekly_rate"] or 0),
-                rate=float(row["weekly_rate"]),
-            ))
+        _blockages(conn, row, created_on, snapshot_id, entries)
     for feature_id, prior in previous.items():
         if str(prior["placement"]) not in TRACKED:
             continue
@@ -203,39 +203,82 @@ def _deprioritized(current, previous, row, entries, created_on) -> bool:
     if feature_id not in previous or str(previous[feature_id]["placement"]) not in TRACKED:
         return False
     gained = _ahead_ids(current, feature_id) - _ahead_ids(previous, feature_id)
+    head = _new_lane_feature(current, previous, row)
+    if head is not None:
+        gained.add(head)
     wrote = False
     for other_id in sorted(gained):
         other = current.get(other_id)
-        name = str(other["name"]) if other is not None else str(previous[other_id]["name"])
+        source = other if other is not None else previous[other_id]
+        name = str(source["name"] or "")
         entries.append(_entry(
             row,
             "sequence",
             created_on,
-            note=f"Reprioritized behind {name}.",
+            note=f"Reprioritized behind {_label(source)}.",
             ahead_feature_id=other_id,
             ahead_name=name,
+            days=_impact_days(other) if other is not None else None,
         ))
         wrote = True
     return wrote
 
+def _impact_days(row) -> int | None:
+    """Days from the feature in front. Blank when that feature has no estimate."""
+    manual = float(row.get("manual_est_weeks") or 0)
+    remaining = int(row.get("remaining_units") or 0)
+    rate = float(row.get("weekly_rate") or 0)
+    if manual <= 0 and remaining <= 0:
+        return None
+    span = feature_duration_days(
+        {"manualEstWeeks": manual, "units": remaining, "completedUnits": 0},
+        rate,
+    )
+    if span is None:
+        return None
+    return int(round(span))
+
+def _label(row) -> str:
+    key = str(row["issue_key"] or "")
+    name = str(row["name"] or "")
+    if key == "":
+        return name
+    return f"{key}: {name}"
+
 def _ahead_ids(index, feature_id) -> set:
+    """Earlier items in the backlog the user arranged.
+
+    The feature already sitting on a lane is not included. The scheduler
+    deals backlog items onto lanes, and that deal changes when the backlog
+    changes. A lane feature counts only when someone places it on the lane.
+    """
     row = index[feature_id]
+    if str(row["placement"] or "") != "backlog":
+        return set()
+    position = int(row["position"] or 0)
     ahead = set()
     for other_id, other in index.items():
-        if other_id == feature_id or str(other["placement"]) not in TRACKED:
+        if other_id == feature_id:
             continue
-        if not _same_queue(row, other):
-            continue
-        if int(other["position"]) < int(row["position"]):
+        if str(other["placement"] or "") == "backlog" and int(other["position"] or 0) < position:
             ahead.add(other_id)
     return ahead
 
-def _same_queue(row, other) -> bool:
-    if row["placement"] != other["placement"] or row["placement"] not in TRACKED:
-        return False
-    if row["placement"] == "track":
-        return row["track_id"] == other["track_id"]
-    return True
+def _new_lane_feature(current, previous, row) -> str | None:
+    """The feature newly placed on this item's lane, if that happened this snapshot."""
+    if str(row["placement"] or "") != "backlog":
+        return None
+    track_id = str(row["track_id"] or "")
+    if track_id == "":
+        return None
+    for other_id, other in current.items():
+        if str(other["placement"] or "") != "track" or str(other["track_id"] or "") != track_id:
+            continue
+        prior = previous.get(other_id)
+        if prior is not None and str(prior["placement"] or "") == "track" and str(prior["track_id"] or "") == track_id:
+            return None
+        return other_id
+    return None
 
 def _blockages(
     conn: sqlite3.Connection,
@@ -350,7 +393,7 @@ def _log(conn: sqlite3.Connection, snapshot_id: int, saved_at: str, previous_sav
             createdOn=saved_at[:10],
             endedOn=str(row["ended_on"] or ""),
             note=str(row["note"] or ""),
-            days=int(row["days"] or 0),
+            days=None if row["days"] is None else int(row["days"]),
             previousRate=float(row["previous_rate"] or 0),
             rate=float(row["rate"] or 0),
         ))
@@ -401,17 +444,6 @@ def _split_backlog(backlog: Any) -> tuple[List[Dict[str, Any]], List[Dict[str, A
     return above, below
 
 
-def _feature_by_id(state: Dict[str, Any], feature_id: str) -> Dict[str, Any] | None:
-    for raw in state.get("tracks") or []:
-        if isinstance(raw, dict) and isinstance(raw.get("feature"), dict):
-            if str(raw["feature"].get("id") or "") == feature_id:
-                return raw["feature"]
-    for raw in state.get("backlog") or []:
-        if isinstance(raw, dict) and str(raw.get("id") or "") == feature_id:
-            return raw
-    return None
-
-
 def _row(
     feature: Dict[str, Any],
     placement: str,
@@ -437,6 +469,7 @@ def _row(
         "ahead_feature_id": ahead_id,
         "ahead_name": ahead_name,
         "remaining_units": max(0, units - completed),
+        "manual_est_weeks": float(feature.get("manualEstWeeks") or 0),
         "finish_on": finish_on or "",
         "weekly_rate": weekly_rate,
         "blockages": feature.get("blockages") if isinstance(feature.get("blockages"), list) else [],

@@ -204,7 +204,7 @@ test.describe("the capacity report @window", () => {
     const door = report.locator("table[name='changes'] tr", { hasText: "FR-9001" });
     await door.getByRole("button", { name: "Log" }).click();
     const log = windowByTitle(page, "Log");
-    await expect(log.locator("table[name='logs']")).toContainText("Reprioritized behind Paint the wall.");
+    await expect(log.locator("table[name='logs']")).toContainText("Reprioritized behind FR-9002: Paint the wall.");
     await expect(log.locator("table[name='logs']")).toContainText("Waiting on the vendor beta.");
     await expect(log.locator("table[name='logs']")).toContainText("TBD");
     await expect(log.locator("table[name='logs']")).toContainText("—");
@@ -226,6 +226,6 @@ test.describe("the capacity report @window", () => {
     await expect(report.locator("button[name='snapshot']")).toBeHidden();
     await report.locator("table[name='changes'] tr", { hasText: "FR-9001" })
       .getByRole("button", { name: "Log" }).click();
-    await expect(windowByTitle(page, "Log")).toContainText("Reprioritized behind Paint the wall.");
+    await expect(windowByTitle(page, "Log")).toContainText("Reprioritized behind FR-9002: Paint the wall.");
   });
 });
