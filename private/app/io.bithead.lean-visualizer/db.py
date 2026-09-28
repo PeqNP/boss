@@ -314,6 +314,15 @@ def read_latest_priority_snapshot(conn: sqlite3.Connection):
         "SELECT id, saved_at, source FROM priority_snapshots ORDER BY id DESC LIMIT 1"
     ).fetchone()
 
+def read_prior_snapshot_saved_at(conn: sqlite3.Connection, snapshot_id: int) -> str | None:
+    row = conn.execute(
+        "SELECT saved_at FROM priority_snapshots WHERE id < ? ORDER BY id DESC LIMIT 1",
+        (snapshot_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    return str(row["saved_at"])
+
 def read_priority_snapshot_features(conn: sqlite3.Connection, snapshot_id: int) -> List[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM priority_snapshot_features WHERE snapshot_id = ? ORDER BY position, feature_id",

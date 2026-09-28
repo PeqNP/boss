@@ -67,13 +67,7 @@ def latest_log(conn: sqlite3.Connection) -> MaterialLog:
     row = read_latest_priority_snapshot(conn)
     if row is None:
         return MaterialLog()
-    previous = ""
-    prior = conn.execute(
-        "SELECT saved_at FROM priority_snapshots WHERE id < ? ORDER BY id DESC LIMIT 1",
-        (int(row["id"]),),
-    ).fetchone()
-    if prior is not None:
-        previous = str(prior["saved_at"])
+    previous = read_prior_snapshot_saved_at(conn, int(row["id"])) or ""
     return _log(conn, int(row["id"]), str(row["saved_at"]), previous)
 
 

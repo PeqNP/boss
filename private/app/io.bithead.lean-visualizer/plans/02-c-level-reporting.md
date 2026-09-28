@@ -1,6 +1,6 @@
 # 02 — C-level reporting
 
-Status: confirmed. Stage 5 is done. Next is Stage 6.
+Status: confirmed. Stage 6 is done. Next is Stage 8.
 
 This plan tells a reader why a tracked feature's place in the pipeline changed. It does not amend [01-plan.md](01-plan.md). The built app stays as that plan describes it, including the fourteen-day material change, until this plan ships.
 
@@ -204,7 +204,14 @@ Done when `test_snapshot` passes against a real database. The client stops using
 
 ## Stage 6 — Grouping
 
-`lib/snapshot.py` is the module. It may call `lib/schedule.py` for order and finish dates, and `lib/rate.py` for the lane rate. `lib/checkpoint.py` calls `take_snapshot` and does not own the diff.
+| Module | Layer | Holds |
+|---|---|---|
+| `lib/snapshot.py` | rules | the tracked set, the photograph, the diff |
+| `lib/schedule.py` | rules | bar order and finish dates, which the snapshot reads |
+| `lib/rate.py` | rules | the lane rate, which the schedule already applies |
+| `lib/checkpoint.py` | rules | calls `take_snapshot` after its own rows, and does not own the diff |
+| `db.py` | SQL | the priority tables and every statement that reads or writes them |
+| `model.py` | shapes | `MaterialLog` and the rows it contains |
 
 ## Stage 8
 
