@@ -143,17 +143,7 @@ def _diff(
             entries.append(_entry(row, "entered", created_on, note="Entered the queue."))
             continue
         wrote_cause = False
-        if str(prior["ahead_feature_id"] or "") != row["ahead_feature_id"]:
-            name = row["ahead_name"]
-            note = "Reprioritized to the front." if name == "" else f"Reprioritized behind {name}."
-            entries.append(_entry(
-                row,
-                "sequence",
-                created_on,
-                note=note,
-                ahead_feature_id=row["ahead_feature_id"],
-                ahead_name=name,
-            ))
+        if _deprioritized(current, previous, row, entries, created_on):
             wrote_cause = True
         remaining = int(row["remaining_units"])
         prior_remaining = int(prior["remaining_units"] or 0)
@@ -200,6 +190,52 @@ def _diff(
         ))
     return entries, finished
 
+
+def _deprioritized(current, previous, row, entries, created_on) -> bool:
+    """Log each feature this one is now behind, and was not behind before.
+
+    Moving a feature up writes that note on everyone it passed, including
+    features further down the queue. Moving it down writes the note on the
+    feature itself, once per feature it fell behind. A feature that only
+    moved up has nothing new in front of it, so it gets no line.
+    """
+    feature_id = row["feature_id"]
+    if feature_id not in previous or str(previous[feature_id]["placement"]) not in TRACKED:
+        return False
+    gained = _ahead_ids(current, feature_id) - _ahead_ids(previous, feature_id)
+    wrote = False
+    for other_id in sorted(gained):
+        other = current.get(other_id)
+        name = str(other["name"]) if other is not None else str(previous[other_id]["name"])
+        entries.append(_entry(
+            row,
+            "sequence",
+            created_on,
+            note=f"Reprioritized behind {name}.",
+            ahead_feature_id=other_id,
+            ahead_name=name,
+        ))
+        wrote = True
+    return wrote
+
+def _ahead_ids(index, feature_id) -> set:
+    row = index[feature_id]
+    ahead = set()
+    for other_id, other in index.items():
+        if other_id == feature_id or str(other["placement"]) not in TRACKED:
+            continue
+        if not _same_queue(row, other):
+            continue
+        if int(other["position"]) < int(row["position"]):
+            ahead.add(other_id)
+    return ahead
+
+def _same_queue(row, other) -> bool:
+    if row["placement"] != other["placement"] or row["placement"] not in TRACKED:
+        return False
+    if row["placement"] == "track":
+        return row["track_id"] == other["track_id"]
+    return True
 
 def _blockages(
     conn: sqlite3.Connection,

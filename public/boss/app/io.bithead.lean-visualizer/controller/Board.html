@@ -458,8 +458,8 @@
             + "<td>" + estWeeksLabel(item, "backlog") + "</td>"
             + "<td data-cell=\"pin\"></td>"
             + "<td data-cell=\"move\"></td>"
-            + "<td>" + (isTrackedBacklog(index) ? blockedButton(item, "backlog") : "")
-            + "<button type=\"button\" class=\"primary delete\" aria-label=\"Delete\" data-action=\"delete-backlog\" data-id=\"" + item.id + "\"></button></td>";
+            + "<td><span class=\"row-actions\">" + (isTrackedBacklog(index) ? blockedButton(item, "backlog") : "")
+            + "<button type=\"button\" class=\"primary delete\" aria-label=\"Delete\" data-action=\"delete-backlog\" data-id=\"" + item.id + "\"></button></span></td>";
           body.appendChild(tr);
           if (!readOnly) {
             tr.querySelector("[data-cell='pin']").appendChild(pinMenu(item));

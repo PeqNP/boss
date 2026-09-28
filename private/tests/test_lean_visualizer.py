@@ -871,6 +871,109 @@ def test_snapshot(monkeypatch):
     monkeypatch.setattr("lib.server.verify_user", verify)
     try:
         grants.update(["report.r", "board.r", "schedule.r"])
+        # describe: a feature from below the line is placed ahead of the queue
+        conn2, saved2 = open_board(board([
+            feature("alpha", "Alpha"),
+            feature("beta", "Beta"),
+            divider(),
+            feature("delta", "Delta"),
+        ]))
+        try:
+            lv.take_snapshot(conn2, "snapshot")
+            saved2 = lv.upsert_model_row(conn2, board([
+                feature("delta", "Delta"),
+                feature("alpha", "Alpha"),
+                feature("beta", "Beta"),
+                divider(),
+            ]), saved2.revision)
+            jumped = lv.take_snapshot(conn2, "snapshot")
+            assert [item.kind for item in entries(jumped, "delta")] == ["entered"], "it: the feature that jumped the line entered the queue"
+            assert kind(jumped, "alpha", "sequence").aheadName == "Delta", "it: the feature now directly behind it was deprioritized"
+            assert kind(jumped, "beta", "sequence").aheadName == "Delta", "it: a feature further back was deprioritized too"
+            assert kind(jumped, "beta", "sequence").days == 0, "it: that deprioritization adds no days"
+        finally:
+            conn2.close()
+
+        conn3, saved3 = open_board(board([
+            feature("alpha", "Alpha"),
+            feature("beta", "Beta"),
+            divider(),
+            feature("delta", "Delta"),
+        ]))
+        try:
+            lv.take_snapshot(conn3, "snapshot")
+            saved3 = lv.upsert_model_row(conn3, board([
+                feature("alpha", "Alpha"),
+                feature("beta", "Beta"),
+                divider(),
+            ], held=feature("delta", "Delta")), saved3.revision)
+            lane = lv.take_snapshot(conn3, "snapshot")
+            assert [item.kind for item in entries(lane, "delta")] == ["entered"], "it: landing on a lane enters the queue"
+            assert kind(lane, "alpha", "sequence").aheadName == "Delta", "it: the next feature on that lane was deprioritized"
+            assert kind(lane, "beta", "sequence").aheadName == "Delta", "it: the feature after that was deprioritized too"
+        finally:
+            conn3.close()
+
+        conn4, saved4 = open_board(board([
+            feature("alpha", "Alpha"),
+            feature("beta", "Beta"),
+            feature("gamma", "Gamma"),
+            divider(),
+        ]))
+        try:
+            lv.take_snapshot(conn4, "snapshot")
+            saved4 = lv.upsert_model_row(conn4, board([
+                feature("gamma", "Gamma"),
+                feature("alpha", "Alpha"),
+                feature("beta", "Beta"),
+                divider(),
+            ]), saved4.revision)
+            raised = lv.take_snapshot(conn4, "snapshot")
+            assert entries(raised, "gamma") == [], "it: the feature that moved up has no deprioritization"
+            assert kind(raised, "alpha", "sequence").aheadName == "Gamma", "it: a feature it passed was deprioritized"
+            assert kind(raised, "beta", "sequence").aheadName == "Gamma", "it: a feature further back was deprioritized by the same move"
+        finally:
+            conn4.close()
+
+        conn5, saved5 = open_board(board([
+            feature("alpha", "Alpha"),
+            feature("beta", "Beta"),
+            feature("gamma", "Gamma"),
+            divider(),
+        ]))
+        try:
+            lv.take_snapshot(conn5, "snapshot")
+            saved5 = lv.upsert_model_row(conn5, board([
+                feature("alpha", "Alpha"),
+                feature("gamma", "Gamma"),
+                feature("beta", "Beta"),
+                divider(),
+            ]), saved5.revision)
+            lowered = lv.take_snapshot(conn5, "snapshot")
+            behind = {item.aheadName for item in entries(lowered, "beta") if item.kind == "sequence"}
+            assert behind == {"Gamma"}, "it: the feature moved down records each feature it fell behind"
+            assert entries(lowered, "alpha") == [], "it: a feature that only moved up has no deprioritization"
+            assert entries(lowered, "gamma") == [], "it: the feature it fell behind has no deprioritization"
+
+            saved5 = lv.upsert_model_row(conn5, board([
+                feature("alpha", "Alpha"),
+                feature("beta", "Beta"),
+                divider(),
+            ], held=feature("delta", "Delta")), saved5.revision)
+            lv.take_snapshot(conn5, "snapshot")
+            saved5 = lv.upsert_model_row(conn5, board([
+                feature("alpha", "Alpha"),
+                feature("beta", "Beta"),
+                feature("delta", "Delta"),
+                divider(),
+            ]), saved5.revision)
+            returned = lv.take_snapshot(conn5, "snapshot")
+            fell = {item.aheadName for item in entries(returned, "delta") if item.kind == "sequence"}
+            assert fell == {"Alpha", "Beta"}, "it: leaving a lane records each feature it fell behind"
+            assert entries(returned, "alpha") == [], "it: a feature left ahead on the queue has no deprioritization"
+        finally:
+            conn5.close()
+
         # describe: the caller is an Employee
         assert status_of(lv.post_snapshots) == 403, "it: POST /snapshots is refused"
     finally:

@@ -141,7 +141,7 @@ CREATE TABLE IF NOT EXISTS priority_snapshot_finished (
 
 **Entered.** In the tracked set now, and not in it on the previous snapshot. One `entered` entry. No sequence entry on that same snapshot.
 
-**Sequence.** Still tracked, and `ahead_feature_id` changed. The note says it was reprioritized and names the feature now in front. `days` is 0. The date on the row is the snapshot that recorded the new order. A feature now first in line has an empty `ahead_feature_id`. The moved finish stays on the board and is not added into Total impacted days.
+**Sequence.** `days` is 0. The note says it was reprioritized and names one feature. A feature gets one such note for every feature that is ahead of it now and was not ahead of it in the previous snapshot. Moving a feature up writes that note on every feature now behind it, whether or not it came from below the sync line, and writes nothing on the feature that moved up. Moving a feature down, including from a lane back to the backlog, writes that note on the feature that moved, once for each feature it fell behind, and writes nothing on the features that only moved up because of it. The moved finish stays on the board and is not added into Total impacted days.
 
 **Units.** `remaining_units` grew. `units_added` is the growth. `days` uses the same rate and rounding. A drop in remaining units is completed work and writes no entry.
 
