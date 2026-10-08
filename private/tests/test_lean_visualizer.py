@@ -103,8 +103,9 @@ def bar_names(schedule):
 
 # --- The Jira list is substituted ---------------------------------------
 #
-# Released work asks Jira for the epics finished in the window. The test
-# hands those issues to `fetch_all_issues`, so the suite does not call Jira.
+# Released work asks Jira for the epics whose fix version is the release.
+# The test hands those issues to `fetch_all_issues`, so the suite does not
+# call Jira.
 
 
 def test_released_work(monkeypatch):
@@ -143,17 +144,21 @@ def test_released_work(monkeypatch):
         save_board([release("rel", "1.0.0", today)])
         assert status_of(lv.get_released_work, releaseId="missing") == 409, "it: 409"
 
+        # describe: the release has no version
+        save_board([release("rel_blank", "  ", today)])
+        assert status_of(lv.get_released_work, releaseId="rel_blank") == 409, "it: 409"
+
         # describe: it is the first release
+        save_board([release("rel", "1.0.0", today)])
         seen["issues"] = []
         first = asyncio.run(lv.get_released_work(releaseId="rel", request=http_request()))
         assert first.windowStart == iso(today - timedelta(days=13)), "it: the window is the fourteen days ending on its date"
         assert first.windowEnd == iso(today), "it: the window ends on the release date"
-        start = (today - timedelta(days=13)).strftime("%Y/%m/%d")
-        end = today.strftime("%Y/%m/%d")
         query = unquote_plus(seen["url"])
-        assert f'DURING ("{start}", "{end}")' in query, "it: the query bounds the window with slashed dates"
+        assert 'fixVersion = "1.0.0"' in query, "it: the query names that release's fix version"
         assert "issuetype = Epic" in query, "it: the query asks for epics"
-        assert "CHANGED TO Done" in query, "it: the query asks for Done"
+        assert "status = Done" in query, "it: the query asks for Done"
+        assert "CHANGED TO Done" not in query, "it: the query does not use the date window"
 
         # describe: a release precedes it
         save_board([
@@ -167,26 +172,37 @@ def test_released_work(monkeypatch):
         assert later.windowEnd == iso(today), "it: the window ends on the selected date"
         assert later.releaseId == "rel_now", "it: the response names the selected release"
         assert later.releaseVersion == "1.1.0", "it: the response names that release's version"
+        assert 'fixVersion = "1.1.0"' in unquote_plus(seen["url"]), "it: the query names 1.1.0"
+        assert 'fixVersion = "0.9.0"' not in unquote_plus(seen["url"]), "it: the query does not name an earlier release"
 
-        # describe: an epic moved to Done inside the window
-        # describe: an epic moved to Done outside the window
+        # describe: the epic's fix version is this release
+        # describe: the epic's fix version is another release
         # describe: the issue is not an epic
+        # describe: the epic is Won't Do
+        # describe: the epic is not Done
         seen["issues"] = [
-            epic_done("FR-10", today, assignee="Ada", summary="Paint the wall"),
-            epic_done("FR-12", today - timedelta(days=40), assignee="Ada", summary="Old"),
-            epic_done("FR-13", today, assignee="Ada", summary="Task", kind="Task"),
-            epic_done("FR-14", today, assignee="Ada", summary="Dropped", status="Won't Do"),
+            epic_done("FR-10", today, assignee="Ada", summary="Paint the wall", version="1.1.0"),
+            epic_done("FR-12", today, assignee="Ada", summary="Old", version="0.9.0"),
+            epic_done("FR-13", today, assignee="Ada", summary="Task", kind="Task", version="1.1.0"),
+            epic_done("FR-14", today, assignee="Ada", summary="Dropped", status="Won't Do", version="1.1.0"),
+            epic_done("FR-15", today, assignee="Ada", summary="Open", status="In Progress", version="1.1.0"),
         ]
         listed = asyncio.run(lv.get_released_work(releaseId="rel_now", request=http_request()))
-        assert [item.issueKey for item in listed.items] == ["FR-10"], "it: one row, the epic finished inside the window"
+        assert [item.issueKey for item in listed.items] == ["FR-10"], "it: one row, the epic whose fix version is this release"
         assert listed.items[0].description == "Paint the wall", "it: the row carries the summary"
         assert listed.items[0].operatorName == "Ada", "it: the row carries the assignee"
         assert "FR-12" not in [item.issueKey for item in listed.items], "it: it is absent"
         assert "FR-13" not in [item.issueKey for item in listed.items], "it: it is absent"
-        assert "FR-14" not in [item.issueKey for item in listed.items], "it: a move to Won't Do is absent"
+        assert "FR-14" not in [item.issueKey for item in listed.items], "it: Won't Do is absent"
+        assert "FR-15" not in [item.issueKey for item in listed.items], "it: it is absent"
+
+        # describe: one of several fix versions is this release
+        seen["issues"] = [epic_done("FR-16", today, summary="Both", versions=["0.9.0", "1.1.0"])]
+        both = asyncio.run(lv.get_released_work(releaseId="rel_now", request=http_request()))
+        assert [item.issueKey for item in both.items] == ["FR-16"], "it: the epic is a row"
 
         # describe: the epic has no assignee
-        seen["issues"] = [epic_done("FR-11", today, summary="Bare")]
+        seen["issues"] = [epic_done("FR-11", today, summary="Bare", version="1.1.0")]
         bare = asyncio.run(lv.get_released_work(releaseId="rel_now", request=http_request()))
         assert bare.items[0].operatorName == "Unassigned", "it: the operator is Unassigned"
 
@@ -565,10 +581,15 @@ def jira_stamp(day):
     return day.isoformat() + "T12:00:00.000" + offset
 
 
-def epic_done(key, day, assignee=None, summary=None, kind="Epic", status="Done"):
+def epic_done(key, day, assignee=None, summary=None, kind="Epic", status="Done", version=None, versions=None):
+    names = list(versions or [])
+    if version is not None:
+        names.insert(0, version)
     fields = {
         "summary": key if summary is None else summary,
         "issuetype": {"name": kind},
+        "status": {"name": status},
+        "fixVersions": [{"name": name} for name in names],
     }
     if assignee is not None:
         fields["assignee"] = {"displayName": assignee}

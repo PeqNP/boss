@@ -1,4 +1,4 @@
-"""The dates of a release, and the epics finished inside them."""
+"""The dates of a release, and the epics whose fix version is that release."""
 
 from datetime import date, timedelta
 from typing import Any, Dict, List
@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from ..model import ReleasedWorkItem
 from .board import normalize_release_date
 from .jira import extract_people
-from .time import is_local_date_in_range, local_today_iso, parse_jira_datetime
+from .time import local_today_iso
 
 
 def checkpoint_window(state: Dict[str, Any], release_id: str) -> tuple[Dict[str, Any], str, str]:
@@ -37,37 +37,33 @@ def checkpoint_window(state: Dict[str, Any], release_id: str) -> tuple[Dict[str,
         window_start = (date.fromisoformat(release_date) - timedelta(days=13)).isoformat()
     return release, window_start, release_date
 
-def released_work_url(root: str, board_id: str, window_start: str, window_end: str) -> str:
-    """The Finished Work query, bounded by this release instead of a year."""
-    start_jira = date.fromisoformat(window_start).strftime("%Y/%m/%d")
-    end_jira = date.fromisoformat(window_end).strftime("%Y/%m/%d")
+def released_work_url(root: str, board_id: str, version: str) -> str:
+    """Epics in Done whose fix version is this release."""
     done_jql = (
         "issuetype = Epic "
-        "AND statusCategory = Done "
-        f'AND status CHANGED TO Done DURING ("{start_jira}", "{end_jira}") '
+        "AND status = Done "
+        f'AND fixVersion = "{_jql_quote(version)}" '
         "ORDER BY updated DESC"
     )
     board_query = urlencode({
-        "fields": "summary,issuetype,status,assignee,updated",
+        "fields": "summary,issuetype,status,assignee,fixVersions,updated",
         "jql": done_jql,
-        "expand": "changelog",
     })
     return f"{root}/rest/agile/1.0/board/{board_id}/issue?{board_query}"
 
 def released_work_items(
     issues: List[Dict[str, Any]],
-    window_start: str,
-    window_end: str,
+    version: str,
 ) -> List[ReleasedWorkItem]:
-    """Epics whose status changed to Done inside the window."""
-    start = date.fromisoformat(window_start)
-    end = date.fromisoformat(window_end)
+    """Epics in Done that name this release in fix version."""
     items: List[ReleasedWorkItem] = []
     for issue in issues:
         fields = issue.get("fields") if isinstance(issue.get("fields"), dict) else {}
         if not _is_epic(fields):
             continue
-        if not _moved_to_done(issue, start, end):
+        if not _is_done(fields):
+            continue
+        if version not in _fix_version_names(fields):
             continue
         key = str(issue.get("key") or "").strip()
         if key == "":
@@ -89,25 +85,27 @@ def _is_epic(fields: Dict[str, Any]) -> bool:
         name = str(kind or "")
     return name.strip().lower() == "epic"
 
-def _moved_to_done(issue: Dict[str, Any], start: date, end: date) -> bool:
-    changelog = issue.get("changelog") if isinstance(issue.get("changelog"), dict) else {}
-    histories = changelog.get("histories") if isinstance(changelog, dict) else []
-    if not isinstance(histories, list):
-        return False
-    for history in histories:
-        if not isinstance(history, dict):
-            continue
-        created = parse_jira_datetime(history.get("created"))
-        if not is_local_date_in_range(created, start, end):
-            continue
-        changes = history.get("items")
-        if not isinstance(changes, list):
-            continue
-        for change in changes:
-            if not isinstance(change, dict):
-                continue
-            if str(change.get("field") or "").strip().lower() != "status":
-                continue
-            if str(change.get("toString") or "").strip().lower() == "done":
-                return True
-    return False
+def _jql_quote(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"')
+
+def _is_done(fields: Dict[str, Any]) -> bool:
+    status = fields.get("status")
+    if isinstance(status, dict):
+        name = str(status.get("name") or "")
+    else:
+        name = str(status or "")
+    return name.strip().lower() == "done"
+
+def _fix_version_names(fields: Dict[str, Any]) -> List[str]:
+    raw = fields.get("fixVersions")
+    if not isinstance(raw, list):
+        return []
+    names: List[str] = []
+    for item in raw:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+        else:
+            name = str(item or "").strip()
+        if name != "":
+            names.append(name)
+    return names

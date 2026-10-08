@@ -6,7 +6,7 @@ They are separate because UI testing is long and interruptible. The table below 
 
 ## What a flow is for
 
-A UI test proves the **wiring**: that a screen calls the right endpoint and puts the answer in the right place. The rules are settled by the private suite — the eight-week rate, the priority-log diff, who a route allows, the release window. Asserting those again through a browser buys nothing.
+A UI test proves the **wiring**: that a screen calls the right endpoint and puts the answer in the right place. The rules are settled by the private suite — the eight-week rate, the priority-log diff, who a route allows, which epic a release lists. Asserting those again through a browser buys nothing.
 
 So each flow below earns its place by catching what the private suite is blind to: a renamed field, a call sent to the wrong path, a response nobody reads, a menu item wired to nothing.
 
@@ -41,7 +41,7 @@ Defects and blockers UI testing turns up, so a later session can tell a gap in c
 | 1 | Settings grants Employee with the license left off, because this app does not declare `licensed`. Access still requires the app in the session, so that account is refused and `GET /me` answers 401. The spec issues the license itself | No |
 | 3 | Weekly rates and pillar tags are written by the Jira sync. No route seeds either without calling Jira. Flow 3 proves the rows render, including zeros. The numbers themselves stay in the private suite | — |
 | 3 | The log spec writes priority snapshots on the live database, then deletes only the rows it added through `POST /api/debug/uitests/priority-snapshots/{bundle}/trim`. The board is restored with `PUT /model` | — |
-| 5 | Released work and Finished work name the fixture `finished-work-empty` through `PUT /api/debug/uitests/jira/{bundle}` and clear it when the spec ends. While that fixture is loaded, every Jira call from this app on this machine uses it. The stand-in returns no issues, so the window shows the empty line. Which epic is a row, and the release window, stay in `test_released_work`. A fixture dated to a fixed day would rot once today leaves that window | — |
+| 5 | Released work and Finished work name the fixture `finished-work-empty` through `PUT /api/debug/uitests/jira/{bundle}` and clear it when the spec ends. While that fixture is loaded, every Jira call from this app on this machine uses it. The stand-in returns no issues, so the window shows the empty line. Which epic is a row stays in `test_released_work`: a Done epic whose fix version is the selected release. | — |
 
 ## What every flow has to do
 

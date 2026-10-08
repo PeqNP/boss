@@ -6,7 +6,7 @@ contract is [01-plan.md](../../../../private/app/io.bithead.lean-visualizer/plan
 [02-c-level-reporting.md](../../../../private/app/io.bithead.lean-visualizer/plans/02-c-level-reporting.md) is finished.
 [03-released-work.md](../../../../private/app/io.bithead.lean-visualizer/plans/03-released-work.md)
 is done. Released work replaces Save Checkpoint. The stored checkpoint rows stay.
-`GET /released-work` asks Jira for the epics moved to Done in the release window.
+`GET /released-work` asks Jira for the Done epics whose fix version is the selected release.
 The test substitutes `fetch_all_issues`. Save Snapshot is the only writer of a
 priority snapshot.
 Plan 02 Stage 1 is built: the Report material-changes section and the Blockage document,
@@ -51,7 +51,7 @@ schedule chart places each feature by its start and finish, and a release in
 that horizon is a vertical line across the rows. Unpinned backlog items are
 dealt in list order across the enabled tracks. A track that any feature pins
 itself to, such as DevOps, only receives features pinned to it. Tasks lists the stored issues for the week under inspection. Finished Work lists
-the year's completed epics from Jira, one operator at a time. Released Work lists the epics moved to Done between the previous release and the selected one. The third column is the assignee. The window waits until a release is chosen.
+the year's completed epics from Jira, one operator at a time. Released Work lists the Done epics whose fix version is the selected release. An epic that names that release among other fix versions is included. The third column is the assignee. The window waits until a release is chosen.
 
 ### Public half
 
@@ -137,7 +137,7 @@ the year's completed epics from Jira, one operator at a time. Released Work list
 
 1. Schema changes need their own migration patch plus a DB version bump. Do not delete or
    recreate the database to apply one.
-2. `GET /released-work` calls `fetch_all_issues` for the release window. The test
+2. `GET /released-work` calls `fetch_all_issues` for the Done epics on that fix version. The test
    substitutes that function. Do not call Jira from a test.
 
 ## Running it

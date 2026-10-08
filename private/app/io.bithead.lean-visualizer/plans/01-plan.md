@@ -573,7 +573,7 @@ Replace each stub. Done when the Stage 3 groups pass against `test-lean-visualiz
 | `GET /metrics-window` | `TaskMetrics` | the stored weeks |
 | `GET /finished-work` | `FinishedWork` | finished features |
 | `GET /report` | `Report` | `lib.report` |
-| `GET /released-work` | `ReleasedWork` | the epic query for the release window |
+| `GET /released-work` | `ReleasedWork` | the Done epics whose fix version is the release |
 
 `GET /metrics-window` and `GET /finished-work` gain the guard in the route table. No window stubs them. A caller with no role is refused on each.
 

@@ -27,7 +27,7 @@ The capacity report is a view in the same app. An employee opens on the report a
 
 The look back covers the stored weekly throughput and the feature requests finished over that stretch, grouped by pillar. The priority log starts with the second snapshot.
 
-When a release date is today or earlier, an admin or an employee can open Released work for it. The window is the day after the previous release through this release's date. The first release uses the fourteen days ending on its date. The list is the feature requests Jira moved to Done in that window, with the assignee beside each one. Nothing about that list is stored. A release dated after today is not offered.
+When a release date is today or earlier, an admin or an employee can open Released work for it. The list is the Done epics whose fix version is that release, with the assignee beside each one. An epic that names the release among other fix versions is included. Nothing about that list is stored. A release dated after today is not offered. A release with a blank version is refused.
 
 The pillars and the rates are stored with the board. Every route requires a signed-in Admin or Employee. The old single page is not a client of this app.
 

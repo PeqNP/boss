@@ -2,7 +2,7 @@
 
 Status: done. Stages 1–8 landed together.
 
-This plan replaces Save Checkpoint with a window that lists the feature requests finished between two releases. [01-plan.md](01-plan.md) keeps a note that this plan removes that window and `PUT /checkpoints/{release_id}`. `description.md` describes Released work.
+This plan replaces Save Checkpoint with a window that lists the Done epics whose fix version is the selected release. [01-plan.md](01-plan.md) keeps a note that this plan removes Save Checkpoint and `PUT /checkpoints/{release_id}`. `description.md` describes Released work.
 
 The material-change log stays on Save Snapshot. Only Save Snapshot writes a priority snapshot.
 
@@ -97,12 +97,16 @@ No new table. No migration. `versions` stays `1.1.0`.
 
 - describe: the release date has not arrived. it: 409.
 - describe: the release is not on the board. it: 409.
-- describe: it is the first release. it: the window is the fourteen days ending on its date.
-- describe: a release precedes it. it: the window starts the day after that release and ends on the selected date.
-- describe: an epic moved to Done inside the window. it: one row, with its key, summary, and assignee.
-- describe: the epic has no assignee. it: the operator is Unassigned.
-- describe: an epic moved to Done outside the window. it: it is absent.
+- describe: the release has no version. it: 409.
+- describe: it is the first release. it: the window is the fourteen days ending on its date. it: the query names that release's fix version.
+- describe: a release precedes it. it: the window starts the day after that release and ends on the selected date. it: the query names that release's version.
+- describe: the epic's fix version is this release. it: one row, with its key, summary, and assignee.
+- describe: the epic's fix version is another release. it: it is absent.
 - describe: the issue is not an epic. it: it is absent.
+- describe: the epic is Won't Do. it: Won't Do is absent.
+- describe: the epic is not Done. it: it is absent.
+- describe: one of several fix versions is this release. it: the epic is a row.
+- describe: the epic has no assignee. it: the operator is Unassigned.
 - describe: the caller is an Employee. it: `GET /released-work` is allowed.
 - describe: the caller has no role. it: `GET /released-work` is refused.
 
@@ -110,16 +114,16 @@ No new table. No migration. `versions` stays `1.1.0`.
 
 ## Stage 4 — Backend Implementation
 
-`GET /released-work` uses the Finished Work query, with the release window in place of the year:
+`GET /released-work` asks Jira for the Done epics whose fix version is the selected release:
 
 ```
 issuetype = Epic
-AND statusCategory = Done
-AND status CHANGED TO Done DURING ("{windowStart}", "{windowEnd}")
+AND status = Done
+AND fixVersion = "{version}"
 ORDER BY updated DESC
 ```
 
-Dates in that clause are `YYYY/MM/DD`. The window is the one `checkpoint_window` already uses. The assignee is the first person on the field, or Unassigned.
+`checkpoint_window` still refuses a future date and a release that is not on the board, and still fills `windowStart` and `windowEnd`. A blank version is 409. The local filter keeps an epic whose status name is Done and whose fix version names include that version. An epic that names this version among others is a row. The assignee is the first person on the field, or Unassigned.
 
 `PUT /checkpoints/{releaseId}` is removed. `Checkpoint.html` is removed. `save_checkpoint` and the checkpoint write are removed. `checkpoint.w` stays, because Save Snapshot uses it.
 
@@ -129,13 +133,13 @@ The checkpoint tables and their rows stay.
 
 | Endpoint | Controller | Private |
 |---|---|---|
-| `GET /released-work` | `ReleasedWork` | the epic query for the release window |
+| `GET /released-work` | `ReleasedWork` | the Done epics whose fix version is the release |
 
 Done when `test_released_work` passes against a real database and the window calls the route. The stub is gone.
 
 ## Stage 6 — Grouping
 
-The query lives with the finished-work query. No new module. `lib/checkpoint.py` keeps only what the window rule still needs, or that rule moves beside the query and the rest of the checkpoint write goes with the route.
+The query lives in `lib/checkpoint.py` with `checkpoint_window`. No new module.
 
 ## Stage 7
 
@@ -149,4 +153,4 @@ Amend `ui-plan.md`. The board file-menu flow proves Released work opens under Fi
 
 ## Open decisions
 
-None. The window waits for a release. The row is an epic. The operator column is the assignee. Both roles can open it. The stored checkpoint rows stay.
+None. The window waits for a release. The row is a Done epic whose fix version is that release. The operator column is the assignee. Both roles can open it. The stored checkpoint rows stay.

@@ -409,19 +409,22 @@ async def get_released_work(releaseId: str, boss_user: User, request: Request) -
     finally:
         conn.close()
     release, window_start, window_end = checkpoint_window(state, releaseId)
+    version = str(release.get("version") or "").strip()
+    if version == "":
+        raise HTTPException(status_code=409, detail="That release has no version.")
     config = load_config()
     root_url = jira_root_url(config)
     headers = jira_headers(config)
     board_id = get_fr_board_id(config)
     issues = fetch_all_issues(
-        released_work_url(root_url, board_id, window_start, window_end),
+        released_work_url(root_url, board_id, version),
         headers,
     )
     return ReleasedWorkResponse(
         jiraRootUrl=root_url,
         releaseId=str(release.get("id") or releaseId),
-        releaseVersion=str(release.get("version") or ""),
+        releaseVersion=version,
         windowStart=window_start,
         windowEnd=window_end,
-        items=released_work_items(issues, window_start, window_end),
+        items=released_work_items(issues, version),
     )
