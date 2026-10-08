@@ -215,7 +215,9 @@ table[name="changes"] .feature-desc {
 }
 
 .five-rows th.week,
-.five-rows td.week {
+.five-rows td.week,
+.five-rows th.operator,
+.five-rows td.operator {
   width: 16em;
   white-space: nowrap;
 }

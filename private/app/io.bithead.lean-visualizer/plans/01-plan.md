@@ -2,6 +2,8 @@
 
 Plan 01. Later features are numbered files in this folder.
 
+Plan 03 removes `Checkpoint`, Save Checkpoint, and `PUT /checkpoints/{release_id}`. Released work is `GET /released-work`. The Checkpoint sections below describe what this plan built. The controller list, the File menu, and the route table here match the app after plan 03.
+
 ## Identity
 
 - **Bundle ID:** `io.bithead.lean-visualizer`
@@ -23,7 +25,7 @@ Every controller is `public/boss/app/io.bithead.lean-visualizer/controller/<Name
 | Group | Windows | Modals |
 |---|---|---|
 | Entry | `Application` | |
-| Board | `Board`, `Schedule`, `Notes` | `VirtualFeature`, `Checkpoint`, `TaskMetrics`, `Tasks`, `FinishedWork`, `Releases` |
+| Board | `Board`, `Schedule`, `Notes` | `VirtualFeature`, `TaskMetrics`, `Tasks`, `FinishedWork`, `ReleasedWork`, `Releases` |
 | Report | `Report` | |
 
 ### Documents
@@ -32,10 +34,10 @@ Every controller is `public/boss/app/io.bithead.lean-visualizer/controller/<Name
 
 | Window | Kind | Controls beyond a plain close |
 |---|---|---|
-| `Board` | Control panel. Every committed edit saves, so a document Save would have nothing left to confirm. The File menu is written by hand: Sync Feature Requests, Finished work, Releases, Save Checkpoint, Schedule. The board has no `controls` row, so the OS does not generate that menu. | The controls of the old board, apart from the up and down row buttons. Order is a grab handle on the row. |
+| `Board` | Control panel. Every committed edit saves, so a document Save would have nothing left to confirm. The File menu is written by hand: Sync Feature Requests, Finished work, Released work, Releases, Save Snapshot, Schedule. The board has no `controls` row, so the OS does not generate that menu. | The controls of the old board, apart from the up and down row buttons. Order is a grab handle on the row. |
 | `Schedule` | View of the forecast | — |
-| `Report` | Report | Save Checkpoint, and only for an Admin |
-| `Checkpoint` | Modal. Pick a release and store it. | Cancel, Save Checkpoint. Save Checkpoint is this action, not a document Save. |
+| `Report` | Report | Save Snapshot, and only for an Admin |
+| `ReleasedWork` | Modal. Pick a release and list the epics finished in its window. | Close |
 | `Notes` | Document over one week of the board. Save writes that week into the board and the board save runs. | Cancel, Save |
 | `VirtualFeature` | Modal over one backlog item. Save writes it into the board and the board save runs. | Cancel, Save |
 
@@ -69,7 +71,7 @@ class Role(str, Enum):
 | `Board` | the app opening on `Admin` |
 | `Notes` | the board |
 | `VirtualFeature` | the board |
-| `Checkpoint` | the board, or the report |
+| `ReleasedWork` | Board File, under Finished work |
 | `Releases` | Board File |
 
 **Employee** — the token role is `Employee`.
@@ -103,7 +105,7 @@ Scheme `lean`. No `configure()` payload on the windows. `Checkpoint`, `Notes`, a
 
 ## Routes
 
-Every route requires a role. A path that already exists keeps that path. A route is added only when nothing today serves the call: `/me`, `/schedule`, `/report`, `/checkpoints`.
+Every route requires a role. A path that already exists keeps that path. A route is added only when nothing today serves the call: `/me`, `/schedule`, `/report`, `/released-work`.
 
 Prefix: `/api/io.bithead.lean-visualizer`.
 
@@ -120,7 +122,7 @@ Prefix: `/api/io.bithead.lean-visualizer`.
 | `GET` | `/me` | the role list | Admin, Employee |
 | `GET` | `/schedule` | `schedule.r` | Admin, Employee |
 | `GET` | `/report` | `report.r` | Admin, Employee |
-| `PUT` | `/checkpoints/{releaseId}` | `checkpoint.w` | Admin |
+| `GET` | `/released-work` | `report.r` | Admin, Employee |
 
 ## Stage 1 — UI/UX
 
@@ -161,7 +163,7 @@ Releases is not on this window. File opens `Releases`. Nothing here creates a ch
 
 Sync Feature Requests reads `GET /sync-jira`, merges the issues into the board, keeps `jiraIssueType`, and saves. The sync stores pillars beside the board. They are not fields on the feature in the board JSON.
 
-Save Checkpoint opens `Checkpoint`. Finished work opens `FinishedWork`. View Task Metrics opens `TaskMetrics`. View Tasks opens `Tasks`. Schedule opens `Schedule`.
+Released work opens `ReleasedWork`. Finished work opens `FinishedWork`. View Task Metrics opens `TaskMetrics`. View Tasks opens `Tasks`. Schedule opens `Schedule`.
 
 Notes opens `Notes` for the week under inspection. A virtual feature row opens `VirtualFeature`.
 
@@ -240,6 +242,8 @@ GET /report -> Report
 ```
 
 ### `Checkpoint`
+
+Plan 03 removes this window and `PUT /checkpoints/{release_id}`. See [03-released-work.md](03-released-work.md).
 
 Audience: Admin. Modal. Parent passes the releases from `Board`.
 
@@ -569,7 +573,7 @@ Replace each stub. Done when the Stage 3 groups pass against `test-lean-visualiz
 | `GET /metrics-window` | `TaskMetrics` | the stored weeks |
 | `GET /finished-work` | `FinishedWork` | finished features |
 | `GET /report` | `Report` | `lib.report` |
-| `PUT /checkpoints/{releaseId}` | `Checkpoint` | `lib.save_checkpoint` |
+| `GET /released-work` | `ReleasedWork` | the epic query for the release window |
 
 `GET /metrics-window` and `GET /finished-work` gain the guard in the route table. No window stubs them. A caller with no role is refused on each.
 

@@ -3,19 +3,19 @@
 /**
  * The windows the board opens.
  *
- * Releases and Save Checkpoint take their lists from the board. Tasks shows
+ * Releases and Released work take their lists from the board. Tasks shows
  * the week the board asked for. Finished work offers a year of 2026 or
  * later. A note and a virtual feature are written through the board and
  * are still there after it is opened again.
  *
- * Save Checkpoint is not clicked. Saving one calls Jira. Finished work
- * is answered by the test stand-in, not by Jira. The live board is put
- * back when the test ends.
+ * Released work waits until a release is chosen. The empty stand-in
+ * answers that call, not Jira. The private suite proves which epic is a
+ * row. The live board is put back when the test ends.
  */
 
 import { test, expect } from "@playwright/test";
 import { signInAsAdmin, bootBOSS, openApplication, windowByTitle,
-         clickMenuItem, closeAll } from "../lib/boss.js";
+         clickMenuItem, closeAll, selectPopupOption } from "../lib/boss.js";
 
 const BUNDLE = "io.bithead.lean-visualizer";
 const API = `/api/${BUNDLE}`;
@@ -108,7 +108,7 @@ test.describe("windows the board opens @window", () => {
     original = null;
   });
 
-  test("releases, checkpoint, tasks, finished work, a note, and a virtual feature", async ({ page }) => {
+  test("releases, released work, tasks, finished work, a note, and a virtual feature", async ({ page }) => {
     test.setTimeout(120_000);
     const board = await openBoard(page);
 
@@ -121,17 +121,28 @@ test.describe("windows the board opens @window", () => {
     await releases.getByRole("button", { name: "Cancel" }).click();
     await expect(releases).toBeHidden();
 
-    await clickMenuItem(page, "file-menu", "Save Checkpoint");
-    const checkpoint = windowByTitle(page, "Save Checkpoint");
-    const choices = checkpoint.locator(".ui-list-box");
-    await expect(choices).toContainText("9.9.0");
-    await expect(choices).toContainText("9.9.2");
-    await expect(choices).not.toContainText("9.9.1");
-    await checkpoint.getByRole("button", { name: "Cancel" }).click();
-    await expect(checkpoint).toBeHidden();
+    await clickMenuItem(page, "file-menu", "Released work");
+    const released = windowByTitle(page, "Released Work");
+    await expect(released.locator("span[name='completed-count']")).toHaveText("");
+    await expect(released.locator("table[name='released'] tbody")).toHaveText("");
+    await expect(released.locator("table[name='released'] th.operator")).toHaveText("Operator");
+    await expect(released.locator("select[name='release'] option")).toHaveText([
+      "Release",
+      "Release",
+      `9.9.2  ${isoDaysFromToday(0)}`,
+      `9.9.0  ${isoDaysFromToday(-14)}`
+    ]);
+    await selectPopupOption(released, "release", "9.9.2");
+    await expect(released.locator("table[name='released']")).toContainText("No released work for this release.");
+    await expect(released.locator("span[name='completed-count']")).toHaveText("0");
+    await selectPopupOption(released, "release", "Release");
+    await expect(released.locator("span[name='completed-count']")).toHaveText("");
+    await expect(released.locator("table[name='released'] tbody")).toHaveText("");
+    await released.getByRole("button", { name: "Close" }).click();
+    await expect(released).toBeHidden();
 
     const week = await board.locator("span[name='week-label']").textContent();
-    await board.getByRole("button", { name: "View Tasks" }).click();
+    await selectPopupOption(board, "actions", "View Tasks");
     const tasks = windowByTitle(page, "Tasks Included In Units / Week");
     await expect(tasks.locator("span[name='week']")).toContainText(week.trim());
     await tasks.getByRole("button", { name: "Close" }).click();
@@ -147,6 +158,8 @@ test.describe("windows the board opens @window", () => {
     const notes = windowByTitle(page, "Notes");
     await notes.locator("textarea[name='note']").fill("Hold the portal review.");
     await notes.getByRole("button", { name: "Save" }).click();
+    await expect(notes.locator(".ui-window-message")).toContainText("Saved");
+    await notes.getByRole("button", { name: "Close" }).click();
     await expect(notes).toBeHidden();
     await expect.poll(async () => {
       const model = await readModel(page);
@@ -158,7 +171,7 @@ test.describe("windows the board opens @window", () => {
     await again.getByRole("button", { name: "Add Notes" }).click();
     await expect(windowByTitle(page, "Notes").locator("textarea[name='note']"))
       .toHaveValue("Hold the portal review.");
-    await windowByTitle(page, "Notes").getByRole("button", { name: "Cancel" }).click();
+    await windowByTitle(page, "Notes").getByRole("button", { name: "Close" }).click();
 
     await again.getByRole("button", { name: "Add virtual work unit" }).click();
     const virtual = windowByTitle(page, "Virtual work unit");

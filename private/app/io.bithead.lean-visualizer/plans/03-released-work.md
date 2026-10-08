@@ -1,10 +1,10 @@
 # 03 — Released work
 
-Status: specified. Awaiting confirmation. Stage 1 is next.
+Status: done. Stages 1–8 landed together.
 
-This plan replaces Save Checkpoint with a window that lists the feature requests finished between two releases. It does not amend [01-plan.md](01-plan.md). `description.md` stays as shipped until this feature ships.
+This plan replaces Save Checkpoint with a window that lists the feature requests finished between two releases. [01-plan.md](01-plan.md) keeps a note that this plan removes that window and `PUT /checkpoints/{release_id}`. `description.md` describes Released work.
 
-The material-change log stays on Save Snapshot. A checkpoint save also writes a snapshot today. After this plan, only Save Snapshot does that.
+The material-change log stays on Save Snapshot. Only Save Snapshot writes a priority snapshot.
 
 ## Out of scope
 
@@ -13,7 +13,6 @@ The material-change log stays on Save Snapshot. A checkpoint save also writes a 
 - Child issues. A row is an epic, the same issue type Finished Work lists
 - A release whose date has not arrived
 - Deleting the checkpoint tables or the rows already stored. The write stops. The rows stay
-- Editing [01-plan.md](01-plan.md) before this feature ships. `Checkpoint` stays registered until then, because `bin/validate-app` reads the built plan
 
 ## Roles & Access
 
@@ -32,7 +31,7 @@ An Employee who opens the board already keeps Finished work. Released work stays
 
 ## Deep link
 
-No scheme. No `configure()` payload. The board opens the modal. The release list is the board's own releases whose date is today or earlier, newest first.
+No scheme. The board opens the modal and passes its releases through `configure`. The release list is those dated today or earlier, newest first. Nothing is fetched until a release is chosen.
 
 `ReleasedWork` is a modal. It is a list, not a document. Close is the only control. Nothing is drafted on open.
 
@@ -56,7 +55,7 @@ File, Employee: Finished work, Released work, Schedule.
 
 The report's Save Checkpoint button is gone. Save Snapshot stays.
 
-The new call is stubbed. The release popup uses the releases already on the board.
+The window calls `GET /released-work`. The release popup uses the releases the board passed in.
 
 ```
 GET /released-work?releaseId={id} -> ReleasedWork
@@ -146,7 +145,7 @@ The query lives with the finished-work query. No new module. `lib/checkpoint.py`
 
 ## Stage 8
 
-Amend `ui-plan.md`. The board file-menu flow must prove Released work opens under Finished work, waits for a release, and lists a stubbed row with the operator in the third column. An Employee sees that item. Save Checkpoint is absent for both roles. No new flow file.
+Amend `ui-plan.md`. The board file-menu flow proves Released work opens under Finished work, waits for a release, shows the Operator column, and shows the empty line from the Jira stand-in. The private suite proves which epic is a row. An Employee sees the item. Save Checkpoint is absent for both roles. No new flow file.
 
 ## Open decisions
 

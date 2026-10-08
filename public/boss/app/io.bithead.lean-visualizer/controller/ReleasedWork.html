@@ -1,0 +1,145 @@
+<div class="ui-modal">
+  <script type="text/javascript">
+    function $(this.id)(view) {
+
+      let releases = [];
+      let payload = null;
+      let requestId = 0;
+
+      function close() {
+        view.ui.close();
+      }
+      this.close = close;
+
+      /**
+       * @param {{releases: Array<{id: string, version: string, date: string}>}} options
+       */
+      function configure(options) {
+        releases = options && options.releases ? options.releases : [];
+      }
+      this.configure = configure;
+
+      function localToday() {
+        const now = new Date();
+        return now.getFullYear() + "-"
+          + String(now.getMonth() + 1).padStart(2, "0") + "-"
+          + String(now.getDate()).padStart(2, "0");
+      }
+
+      function viewDidLoad() {
+        const today = localToday();
+        const eligible = releases.filter(function(release) {
+          return !isEmpty(release.date) && release.date <= today;
+        });
+        eligible.sort(function(a, b) {
+          if (a.date === b.date) {
+            return 0;
+          }
+          return a.date < b.date ? 1 : -1;
+        });
+        const choices = [{ id: "", name: "Release" }].concat(eligible.map(function(release) {
+          return { id: release.id, name: release.version + "  " + release.date };
+        }));
+        const select = view.ui.select("release");
+        const menu = select.ui;
+        menu.addNewOptions(choices);
+        // A popup reports a choice through select.onchange. It does not dispatch a change event.
+        select.onchange = function() {
+          const value = menu.selectedValue();
+          if (isEmpty(value)) {
+            clearList();
+            return;
+          }
+          load(value);
+        };
+      }
+      this.viewDidLoad = viewDidLoad;
+
+      function clearList() {
+        requestId += 1;
+        payload = null;
+        render();
+      }
+
+      async function load(releaseId) {
+        const mine = ++requestId;
+        const next = await os.network.get(
+          "/api/io.bithead.lean-visualizer/released-work?releaseId=" + encodeURIComponent(releaseId)
+        );
+        if (mine !== requestId) {
+          return;
+        }
+        payload = next;
+        render();
+      }
+
+      function render() {
+        const items = (payload && payload.items) || [];
+        view.ui.span("completed-count").textContent = isEmpty(payload) ? "" : String(items.length);
+        const body = view.ui.table("released").querySelector("tbody");
+        body.innerHTML = "";
+        if (isEmpty(payload)) {
+          return;
+        }
+        if (items.length === 0) {
+          const empty = document.createElement("tr");
+          empty.innerHTML = "<td colspan=\"3\">No released work for this release.</td>";
+          body.appendChild(empty);
+          return;
+        }
+        const root = payload.jiraRootUrl || "";
+        for (const item of items) {
+          const description = item.description || "—";
+          const tr = document.createElement("tr");
+          tr.innerHTML = "<td class=\"key\">" + keyLink(root, item.issueKey) + "</td>"
+            + "<td class=\"summary\" title=\"" + escapeHtml(description) + "\">"
+            + escapeHtml(description) + "</td>"
+            + "<td class=\"operator\">" + escapeHtml(item.operatorName || "Unassigned") + "</td>";
+          body.appendChild(tr);
+        }
+      }
+
+      function keyLink(root, key) {
+        const text = escapeHtml(key || "");
+        if (isEmpty(root) || isEmpty(key)) {
+          return text;
+        }
+        const href = String(root).replace(/\/$/, "") + "/browse/" + encodeURIComponent(key);
+        return "<a class=\"jira-key\" href=\"" + escapeHtml(href) + "\" target=\"_blank\">" + text + "</a>";
+      }
+
+      function escapeHtml(value) {
+        return String(value)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll("\"", "&quot;");
+      }
+    }
+  </script>
+
+  <div class="title">Released Work</div>
+  <div class="container vbox gap-10" style="width: 560px;">
+    <div class="ui-popup-menu">
+      <label for="release">Release</label>
+      <select name="release">
+        <option>Release</option>
+      </select>
+    </div>
+    <div class="read-only">
+      <label class="intrinsic">Total completed</label>
+      <span name="completed-count"></span>
+    </div>
+    <div class="five-rows">
+      <table name="released">
+        <thead>
+          <tr><th class="key" title="Key">Key</th><th class="summary" title="Description">Description</th><th class="operator" title="Operator">Operator</th></tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="controls">
+      <button class="default" onclick="$(this.controller).close();">Close</button>
+    </div>
+  </div>
+</div>

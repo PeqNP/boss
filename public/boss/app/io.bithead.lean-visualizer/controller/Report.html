@@ -40,26 +40,8 @@
       }
       this.openLog = openLog;
 
-      async function saveCheckpoint() {
-        const win = await $(app.controller).loadController("Checkpoint");
-        win.ui.show(function(ctrl) {
-          ctrl.configure({
-            releases: [
-              { id: "rel_14", version: "1.4.0", date: "2026-09-11" },
-              { id: "rel_15", version: "1.5.0", date: "2026-09-25" }
-            ]
-          });
-          ctrl.delegate = {
-            didSaveCheckpoint: function() {
-              reload();
-            }
-          };
-        });
-      }
-      this.saveCheckpoint = saveCheckpoint;
-
       /**
-       * @param {{role: string}} options - Admin sees Save Checkpoint
+       * @param {{role: string}} options - Admin sees Save Snapshot
        */
       function configure(options) {
         callerRole = options && options.role ? options.role : "Admin";
@@ -81,7 +63,6 @@
           renderLog(materialLog);
         }
         const writing = callerRole !== "Admin";
-        view.ui.button("checkpoint").hidden = writing;
         view.ui.button("snapshot").hidden = writing;
       }
 
@@ -207,7 +188,6 @@
         <span name="as-of"></span>
       </div>
       <button name="snapshot" class="primary" onclick="$(this.controller).saveSnapshot();">Save Snapshot</button>
-      <button name="checkpoint" class="default" onclick="$(this.controller).saveCheckpoint();">Save Checkpoint</button>
     </div>
 
     <fieldset>

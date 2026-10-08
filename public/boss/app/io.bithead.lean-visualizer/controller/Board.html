@@ -91,19 +91,19 @@
       }
       this.nextWeek = nextWeek;
 
-      async function openCheckpoint() {
-        const win = await $(app.controller).loadController("Checkpoint");
-        win.ui.show(function(ctrl) {
-          ctrl.configure({ releases: releases });
-        });
-      }
-      this.openCheckpoint = openCheckpoint;
-
       async function openFinishedWork() {
         const win = await $(app.controller).loadController("FinishedWork");
         win.ui.show();
       }
       this.openFinishedWork = openFinishedWork;
+
+      async function openReleasedWork() {
+        const win = await $(app.controller).loadController("ReleasedWork");
+        win.ui.show(function(ctrl) {
+          ctrl.configure({ releases: releases });
+        });
+      }
+      this.openReleasedWork = openReleasedWork;
 
       async function openReleases() {
         const win = await $(app.controller).loadController("Releases");
@@ -269,7 +269,6 @@
         const file = view.ui.menu("file-menu");
         file.removeOption("sync-features");
         file.removeOption("releases");
-        file.removeOption("checkpoint");
         file.removeOption("snapshot");
         view.ui.select("actions").ui.addNewOptions([
           { id: "copy-query", name: "Copy Jira Query" },
@@ -1152,8 +1151,8 @@
         <option>File</option>
         <option value="sync-features" onclick="$(this.controller).syncFeatures();">Sync Feature Requests</option>
         <option value="finished-work" onclick="$(this.controller).openFinishedWork();">Finished work</option>
+        <option value="released-work" onclick="$(this.controller).openReleasedWork();">Released work</option>
         <option value="releases" onclick="$(this.controller).openReleases();">Releases</option>
-        <option value="checkpoint" onclick="$(this.controller).openCheckpoint();">Save Checkpoint</option>
         <option value="snapshot" onclick="$(this.controller).saveSnapshot();">Save Snapshot</option>
         <option value="schedule" onclick="$(this.controller).openSchedule();">Schedule</option>
       </select>

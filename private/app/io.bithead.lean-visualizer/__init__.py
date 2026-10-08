@@ -400,28 +400,28 @@ async def get_material_log(boss_user: User, request: Request) -> MaterialLog:
         conn.close()
 
 
-@router.put("/checkpoints/{release_id}", response_model=CheckpointResponse)
-@require_acl("checkpoint.w", roles=[Role.ADMIN])
-async def put_checkpoint(release_id: str, boss_user: User, request: Request) -> CheckpointResponse:
+@router.get("/released-work", response_model=ReleasedWorkResponse)
+@require_acl("report.r", roles=[Role.ADMIN, Role.EMPLOYEE])
+async def get_released_work(releaseId: str, boss_user: User, request: Request) -> ReleasedWorkResponse:
     conn = get_model_db_connection()
     try:
         state = read_board_state(conn)
-        _release, window_start, window_end = checkpoint_window(state, release_id)
-        names = [
-            str(item.get("name") or "").strip()
-            for item in state.get("operators") or []
-            if isinstance(item, dict) and str(item.get("name") or "").strip() != ""
-        ]
-        issues: List[Dict[str, Any]] = []
-        field = "developers"
-        if len(names) > 0:
-            issues, field = fetch_checkpoint_issues(names, window_start, window_end)
-        return save_checkpoint(
-            conn,
-            release_id,
-            issues,
-            developers_field=field,
-            trust_window=True,
-        )
     finally:
         conn.close()
+    release, window_start, window_end = checkpoint_window(state, releaseId)
+    config = load_config()
+    root_url = jira_root_url(config)
+    headers = jira_headers(config)
+    board_id = get_fr_board_id(config)
+    issues = fetch_all_issues(
+        released_work_url(root_url, board_id, window_start, window_end),
+        headers,
+    )
+    return ReleasedWorkResponse(
+        jiraRootUrl=root_url,
+        releaseId=str(release.get("id") or releaseId),
+        releaseVersion=str(release.get("version") or ""),
+        windowStart=window_start,
+        windowEnd=window_end,
+        items=released_work_items(issues, window_start, window_end),
+    )

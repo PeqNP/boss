@@ -79,8 +79,8 @@ test.describe("who opens what @window", () => {
     await expect(menuLabels(page, "file-menu")).resolves.toEqual([
       "Sync Feature Requests",
       "Finished work",
+      "Released work",
       "Releases",
-      "Save Checkpoint",
       "Save Snapshot",
       "Schedule"
     ]);
@@ -108,7 +108,7 @@ test.describe("who opens what @window", () => {
     const report = windowByTitle(page, "Capacity report");
     await expect(report).toBeVisible();
     await expect(windowByTitle(page, "Board")).toHaveCount(0);
-    await expect(report.locator("button[name='checkpoint']")).toBeHidden();
+    await expect(report.locator("button[name='checkpoint']")).toHaveCount(0);
     await expect(menuLabels(page, "go-menu")).resolves.toEqual([
       "Board",
       "Capacity report",
@@ -121,8 +121,14 @@ test.describe("who opens what @window", () => {
     await expect(board.locator("[data-write]").filter({ visible: true })).toHaveCount(0);
     await expect(menuLabels(page, "file-menu")).resolves.toEqual([
       "Finished work",
+      "Released work",
       "Schedule"
     ]);
+    await clickMenuItem(page, "file-menu", "Released work");
+    const released = windowByTitle(page, "Released Work");
+    await expect(released.locator("span[name='completed-count']")).toHaveText("");
+    await released.getByRole("button", { name: "Close" }).click();
+    await expect(released).toBeHidden();
 
     await clickMenuItem(page, "go-menu", "Schedule");
     const schedule = windowByTitle(page, "Schedule");

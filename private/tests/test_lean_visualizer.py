@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 #
-# Lean Visualizer — the board, the rate, the schedule, and the report
+# Lean Visualizer — the board, the rate, the schedule, the report, and released work
 #
 # The rules under test are the ones a reader of the report can name. The calls
 # are the ones the routes use.
@@ -10,6 +10,7 @@ import sys
 
 import asyncio
 from datetime import date, datetime, timedelta
+from urllib.parse import unquote_plus
 
 import pytest
 from fastapi import HTTPException
@@ -100,61 +101,103 @@ def bar_names(schedule):
 # week directly so they do not call Jira, and so a week can sit in the past.
 
 
-def test_checkpoint():
+# --- The Jira list is substituted ---------------------------------------
+#
+# Released work asks Jira for the epics finished in the window. The test
+# hands those issues to `fetch_all_issues`, so the suite does not call Jira.
+
+
+def test_released_work(monkeypatch):
+    config = get_config()
+    previous_login = config.login_enabled
+    config.login_enabled = True
+    grants = {"report.r"}
+
+    async def verify(request, bundle_id, feature):
+        if feature not in grants:
+            raise HTTPException(status_code=403, detail="refused")
+        return User(
+            id=2,
+            system=0,
+            fullName="Pat",
+            email="pat@example.com",
+            verified=True,
+            enabled=True,
+        )
+
+    monkeypatch.setattr("lib.server.verify_user", verify)
+    seen = {}
+
+    def fake(url, headers):
+        seen["url"] = url
+        return list(seen.get("issues") or [])
+
+    monkeypatch.setattr(lv, "fetch_all_issues", fake)
     today = date.today()
-    save_board([
-        release("rel_first", "1.0.0", today),
-    ])
-    conn = lv.get_model_db_connection()
     try:
-        # describe: the release is the first
-        saved = lv.save_checkpoint(conn, "rel_first")
-        assert saved.windowStart == iso(today - timedelta(days=13)), "it: starts fourteen days before the date"
-        assert saved.windowEnd == iso(today), "it: ends on the release date"
-        assert lv.read_board_state(conn)["releases"][0]["version"] == "1.0.0", "it: leaves the board unchanged"
-
-        # describe: the same release is saved again
-        again = lv.save_checkpoint(conn, "rel_first")
-        assert again.releaseId == "rel_first", "it: replaces that checkpoint"
-    finally:
-        conn.close()
-
-    save_board([
-        release("rel_prev", "1.0.0", today - timedelta(days=14)),
-        release("rel_now", "1.1.0", today),
-    ])
-    conn = lv.get_model_db_connection()
-    try:
-        # describe: a release has a previous release
-        saved = lv.save_checkpoint(conn, "rel_now")
-        assert saved.windowStart == iso(today - timedelta(days=13)), "it: starts the day after the previous release"
-    finally:
-        conn.close()
-
-    save_board([
-        release("rel_future", "2.0.0", today + timedelta(days=1)),
-    ])
-    conn = lv.get_model_db_connection()
-    try:
-        # describe: the release date is tomorrow
-        with pytest.raises(HTTPException) as refused:
-            lv.save_checkpoint(conn, "rel_future")
-        assert refused.value.status_code == 409, "it: refuses a release whose date has not arrived"
+        # describe: the release date has not arrived
+        save_board([release("rel_future", "2.0.0", today + timedelta(days=1))])
+        assert status_of(lv.get_released_work, releaseId="rel_future") == 409, "it: 409"
 
         # describe: the release is not on the board
-        with pytest.raises(HTTPException) as missing:
-            lv.save_checkpoint(conn, "rel_missing")
-        assert missing.value.status_code == 409, "it: refuses a release that is not on the board"
-    finally:
-        conn.close()
+        save_board([release("rel", "1.0.0", today)])
+        assert status_of(lv.get_released_work, releaseId="missing") == 409, "it: 409"
 
-    # describe: no checkpoint exists
-    save_board([release("rel_open", "1.0.0", today)])
-    conn = lv.get_model_db_connection()
-    try:
-        assert lv.build_report(conn).asOf == iso(today), "it: the report returns without a change list"
+        # describe: it is the first release
+        seen["issues"] = []
+        first = asyncio.run(lv.get_released_work(releaseId="rel", request=http_request()))
+        assert first.windowStart == iso(today - timedelta(days=13)), "it: the window is the fourteen days ending on its date"
+        assert first.windowEnd == iso(today), "it: the window ends on the release date"
+        start = (today - timedelta(days=13)).strftime("%Y/%m/%d")
+        end = today.strftime("%Y/%m/%d")
+        query = unquote_plus(seen["url"])
+        assert f'DURING ("{start}", "{end}")' in query, "it: the query bounds the window with slashed dates"
+        assert "issuetype = Epic" in query, "it: the query asks for epics"
+        assert "CHANGED TO Done" in query, "it: the query asks for Done"
+
+        # describe: a release precedes it
+        save_board([
+            release("rel_old", "0.9.0", today - timedelta(days=40)),
+            release("rel_prev", "1.0.0", today - timedelta(days=20)),
+            release("rel_now", "1.1.0", today),
+        ])
+        seen["issues"] = []
+        later = asyncio.run(lv.get_released_work(releaseId="rel_now", request=http_request()))
+        assert later.windowStart == iso(today - timedelta(days=19)), "it: the window starts the day after that release"
+        assert later.windowEnd == iso(today), "it: the window ends on the selected date"
+        assert later.releaseId == "rel_now", "it: the response names the selected release"
+        assert later.releaseVersion == "1.1.0", "it: the response names that release's version"
+
+        # describe: an epic moved to Done inside the window
+        # describe: an epic moved to Done outside the window
+        # describe: the issue is not an epic
+        seen["issues"] = [
+            epic_done("FR-10", today, assignee="Ada", summary="Paint the wall"),
+            epic_done("FR-12", today - timedelta(days=40), assignee="Ada", summary="Old"),
+            epic_done("FR-13", today, assignee="Ada", summary="Task", kind="Task"),
+            epic_done("FR-14", today, assignee="Ada", summary="Dropped", status="Won't Do"),
+        ]
+        listed = asyncio.run(lv.get_released_work(releaseId="rel_now", request=http_request()))
+        assert [item.issueKey for item in listed.items] == ["FR-10"], "it: one row, the epic finished inside the window"
+        assert listed.items[0].description == "Paint the wall", "it: the row carries the summary"
+        assert listed.items[0].operatorName == "Ada", "it: the row carries the assignee"
+        assert "FR-12" not in [item.issueKey for item in listed.items], "it: it is absent"
+        assert "FR-13" not in [item.issueKey for item in listed.items], "it: it is absent"
+        assert "FR-14" not in [item.issueKey for item in listed.items], "it: a move to Won't Do is absent"
+
+        # describe: the epic has no assignee
+        seen["issues"] = [epic_done("FR-11", today, summary="Bare")]
+        bare = asyncio.run(lv.get_released_work(releaseId="rel_now", request=http_request()))
+        assert bare.items[0].operatorName == "Unassigned", "it: the operator is Unassigned"
+
+        # describe: the caller is an Employee
+        assert status_of(lv.get_released_work, releaseId="rel_now") == 200, "it: GET /released-work is allowed"
+
+        # describe: the caller has no role
+        grants.clear()
+        assert status_of(lv.get_released_work, releaseId="rel_now") == 403, "it: GET /released-work is refused"
     finally:
-        conn.close()
+        config.login_enabled = previous_login
 
 
 def test_board():
@@ -499,6 +542,9 @@ def test_report():
         lv.store_pillars(conn, [{"issueKey": "FR-3", "pillars": ["Tech Debt / Stability"]}])
         report = lv.build_report(conn)
 
+        # describe: no checkpoint is stored
+        assert report.asOf == iso(today), "it: the report returns without a change list"
+
         # describe: weeks are stored from 28 December 2025
         week = next(item for item in report.rates.history if item.weekStart == "2025-12-28")
         assert week.operators[0].operatorName == "Ada", "it: history includes that week"
@@ -519,101 +565,23 @@ def jira_stamp(day):
     return day.isoformat() + "T12:00:00.000" + offset
 
 
-def done_issue(key, day, developer, parent=None):
+def epic_done(key, day, assignee=None, summary=None, kind="Epic", status="Done"):
     fields = {
-        "summary": key,
-        "developers": [{"displayName": developer}],
+        "summary": key if summary is None else summary,
+        "issuetype": {"name": kind},
     }
-    if parent is not None:
-        fields["parent"] = {"key": parent}
+    if assignee is not None:
+        fields["assignee"] = {"displayName": assignee}
     return {
         "key": key,
         "fields": fields,
         "changelog": {
             "histories": [{
                 "created": jira_stamp(day),
-                "items": [{"field": "status", "toString": "Done"}],
+                "items": [{"field": "status", "toString": status}],
             }],
         },
     }
-
-
-def test_checkpoint_issues():
-    today = date.today()
-    state = lv.default_visualizer_state()
-    state["operators"] = [operator("Ada")]
-    state["releases"] = [release("rel", "1.0.0", today)]
-    conn, _saved = open_board(state)
-    try:
-        # describe: an issue transitioned to done inside the window and names a Developer who is an operator
-        saved = lv.save_checkpoint(conn, "rel", [
-            done_issue("FR-10", today, "Ada", parent="FR-1"),
-            done_issue("FR-11", today, "Ada"),
-            done_issue("FR-12", today - timedelta(days=40), "Ada", parent="FR-1"),
-            done_issue("FR-13", today, "Bob", parent="FR-1"),
-        ])
-        assert saved.issueCount == 2, "it: that operator is credited"
-        rows = {item.issueKey: item for item in lv.read_checkpoint_issues(conn, "rel")}
-        assert rows["FR-10"].planned is True, "it: planned when the issue has a parent"
-        assert rows["FR-10"].operatorName == "Ada", "it: the credit names that operator"
-        assert rows["FR-11"].planned is False, "it: an issue with no parent is unplanned"
-        assert "FR-12" not in rows, "it: a transition outside the window is not credited"
-        assert "FR-13" not in rows, "it: a developer who is not an operator is not credited"
-    finally:
-        conn.close()
-
-
-def test_checkpoint_pull(monkeypatch):
-    today = date.today()
-    state = lv.default_visualizer_state()
-    state["operators"] = [operator("Ada")]
-    state["releases"] = [release("rel", "1.0.0", today)]
-    conn, _saved = open_board(state)
-    conn.close()
-    seen = {}
-    issue = done_issue("FR-20", today, "Ada", parent="FR-1")
-    del issue["changelog"]
-
-    def fake(names, start, end):
-        seen["names"] = list(names)
-        seen["start"] = start
-        seen["end"] = end
-        return [issue], "developers"
-
-    config = get_config()
-    previous_login = config.login_enabled
-    config.login_enabled = True
-
-    async def verify(request, bundle_id, feature):
-        if feature != "checkpoint.w":
-            raise HTTPException(status_code=403, detail="refused")
-        return User(
-            id=2,
-            system=0,
-            fullName="Pat",
-            email="pat@example.com",
-            verified=True,
-            enabled=True,
-        )
-
-    monkeypatch.setattr("lib.server.verify_user", verify)
-    monkeypatch.setattr(lv, "fetch_checkpoint_issues", fake)
-    try:
-        # describe: a checkpoint is saved from the board
-        saved = asyncio.run(lv.put_checkpoint(release_id="rel", request=http_request()))
-        assert seen["end"] == today.isoformat(), "it: the pull ends on the release date"
-        assert seen["start"] == iso(today - timedelta(days=13)), "it: the first release uses the fourteen day window"
-        assert seen["names"] == ["Ada"], "it: the pull names the board's operators"
-        assert saved.issueCount == 1, "it: an issue the weekly query returns is credited"
-        read = lv.get_model_db_connection()
-        try:
-            rows = lv.read_checkpoint_issues(read, "rel")
-        finally:
-            read.close()
-        assert rows[0].issueKey == "FR-20", "it: the credited issue is the one Jira returned"
-        assert rows[0].planned is True, "it: a parent still makes the credit planned"
-    finally:
-        config.login_enabled = previous_login
 
 
 def http_request():
@@ -670,7 +638,6 @@ def test_access(monkeypatch):
         # describe: caller is an Employee
         assert status_of(lv.put_model, body=body) == 403, "it: PUT /model is refused"
         assert status_of(lv.get_model) == 200, "it: GET /model is allowed"
-        assert status_of(lv.put_checkpoint, release_id="rel") == 403, "it: PUT /checkpoints/{releaseId} is refused"
         assert status_of(lv.get_schedule) == 200, "it: GET /schedule returns the forecast"
         assert status_of(lv.get_report) == 200, "it: GET /report returns the report"
 
@@ -846,11 +813,6 @@ def test_snapshot(monkeypatch):
         dropped = lv.take_snapshot(conn, "snapshot")
         assert entries(dropped, "drop") == [], "it: it is in neither list"
         assert [item.featureId for item in dropped.finished] == [], "it: it is not finished"
-
-        # describe: a checkpoint is saved
-        marked = lv.save_checkpoint(conn, "rel", issues=[])
-        assert marked.savedAt != "", "it: the checkpoint is stored"
-        assert lv.latest_log(conn).savedAt != "", "it: a priority snapshot is stored"
     finally:
         conn.close()
 

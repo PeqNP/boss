@@ -4,9 +4,11 @@ Lean Multi-Track Production Simulator: a release-forecasting board backed by Jir
 Shipped and in daily use. The spec is [description.md](description.md). The built
 contract is [01-plan.md](../../../../private/app/io.bithead.lean-visualizer/plans/01-plan.md).
 [02-c-level-reporting.md](../../../../private/app/io.bithead.lean-visualizer/plans/02-c-level-reporting.md) is finished.
-The open feature plan is [03-released-work.md](../../../../private/app/io.bithead.lean-visualizer/plans/03-released-work.md).
-It is specified and waiting for confirmation. Stage 1 is next. It replaces Save Checkpoint
-with a Released work window. The stored checkpoint rows stay.
+[03-released-work.md](../../../../private/app/io.bithead.lean-visualizer/plans/03-released-work.md)
+is done. Released work replaces Save Checkpoint. The stored checkpoint rows stay.
+`GET /released-work` asks Jira for the epics moved to Done in the release window.
+The test substitutes `fetch_all_issues`. Save Snapshot is the only writer of a
+priority snapshot.
 Plan 02 Stage 1 is built: the Report material-changes section and the Blockage document,
 Stage 5 points Save Snapshot and the report at `POST /snapshots` and
 `GET /material-log`. Stage 2 is done:
@@ -17,10 +19,9 @@ returns the fourteen-day change list. Stage 6 is done: the diff stays in `lib/sn
 in `db.py`. Stage 8 is done: the report spec opens a feature log, and the
 board spec opens Blocked above the sync line. Every route
 requires a role. The routes are live and the board, schedule, report, and
-checkpoint call them. The rate, the schedule, pillars, the board save, the
-fourteen-day change, who may call a route, and checkpoint credits are tested.
-A checkpoint save pulls the issues the weekly sync would count for that
-release window. Tasks and Finished Work call their routes.
+released work call them. The rate, the schedule, pillars, the board save, the
+fourteen-day change, who may call a route, and released work are tested.
+Tasks and Finished Work call their routes.
 Stage 7 is complete. The private service is a package: `model.py` for the
 shapes, `db.py` for the database and every SQL statement, and `lib/` for the
 rules. Routes stay in `__init__.py`. No two models share a field set.
@@ -44,13 +45,13 @@ stays open so that it can keep calling. The plan decides the windows and the rou
 ## Architecture
 
 The BOSS app is this bundle: `application.json`, sign-in, and ACL. Board,
-Schedule, Report, Checkpoint, and Task Metrics call the live routes. Task Metrics
+Schedule, Report, Released Work, and Task Metrics call the live routes. Task Metrics
 is a line per operator, five weeks at a time, from `GET /metrics-window`. The
 schedule chart places each feature by its start and finish, and a release in
 that horizon is a vertical line across the rows. Unpinned backlog items are
 dealt in list order across the enabled tracks. A track that any feature pins
 itself to, such as DevOps, only receives features pinned to it. Tasks lists the stored issues for the week under inspection. Finished Work lists
-the year's completed epics from Jira, one operator at a time.
+the year's completed epics from Jira, one operator at a time. Released Work lists the epics moved to Done between the previous release and the selected one. The third column is the assignee. The window waits until a release is chosen.
 
 ### Public half
 
@@ -59,7 +60,7 @@ the year's completed epics from Jira, one operator at a time.
 - Board opens fullscreen: `ui-window fullscreen`, with a zoom button. The OS moves that class onto the window container and fills the desktop.
 - Server calls go through `os.network` with the signed-in session.
 - A value edited inside the operators, tracks, or backlog table is an `.edit-label` in `lean.css`: a dotted underline, a tap turns it into a text field, and a commit turns it back into a label. Fields outside those tables stay text fields. Feature names, total units, and completed units come from Jira and are not edited. A feature name on a track or in the backlog clips at 30 characters. The cell is the issue key, as a link, then the name. An operator row shows that person's eight-week rate, planned plus unplanned, to two decimal places. Remaining weeks is computed when the board draws; a feature from Jira does not carry that field. A Jira key is an `a.jira-key`.
-- Releases is on the board's File menu, not a fieldset on the board and not on Dashboards. The modal lists the next 20 releases dated today or later and scrolls after five rows. Releases outside that 20 stay stored. Dashboards is Board and Capacity report for an Admin. An Employee sees Board, Capacity report, and Schedule, and the board is read-only: File keeps Finished work and Schedule, the report hides Save Checkpoint, and the schedule hides Manage Releases.
+- Releases is on the board's File menu, not a fieldset on the board and not on Dashboards. The modal lists the next 20 releases dated today or later and scrolls after five rows. Releases outside that 20 stay stored. Dashboards is Board and Capacity report for an Admin. An Employee sees Board, Capacity report, and Schedule, and the board is read-only: File keeps Finished work, Released work, and Schedule, the report has no Save Checkpoint, and the schedule hides Manage Releases.
 
 
 ### Private half
@@ -71,7 +72,7 @@ the year's completed epics from Jira, one operator at a time.
 - Tests set `MODEL_DB_NAME` on the app module. `get_model_db_connection` reads
   that attribute. A copy on `db` sends the suite at the live database.
 - Every route requires an Admin or an Employee. Paths that already exist keep their paths.
-  Added routes are `GET /me`, `GET /schedule`, `GET /report`, and `PUT /checkpoints/{releaseId}`.
+  Added routes are `GET /me`, `GET /schedule`, `GET /report`, and `GET /released-work`. `PUT /checkpoints/{releaseId}` is gone.
 - Storage: SQLite at `<db_path>/lean-visualizer.sqlite3`, where `db_path` comes from
   `~/boss/config` — never alongside the source. Tables: `versions`, `visualizer_models`
   (one row, `MODEL_ID = "default"`, carrying `schema_version` and `revision`),
@@ -136,9 +137,8 @@ the year's completed epics from Jira, one operator at a time.
 
 1. Schema changes need their own migration patch plus a DB version bump. Do not delete or
    recreate the database to apply one.
-2. `PUT /checkpoints/{releaseId}` calls `fetch_checkpoint_issues`, the same Jira query
-   as the weekly sync, for the release window. The test substitutes that function.
-   Do not call Jira from a test.
+2. `GET /released-work` calls `fetch_all_issues` for the release window. The test
+   substitutes that function. Do not call Jira from a test.
 
 ## Running it
 

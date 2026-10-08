@@ -130,6 +130,21 @@ class CheckpointIssue(BaseModel):
     planned: bool
 
 
+class ReleasedWorkItem(BaseModel):
+    issueKey: str
+    description: str | None = None
+    operatorName: str
+
+
+class ReleasedWorkResponse(BaseModel):
+    jiraRootUrl: str
+    releaseId: str
+    releaseVersion: str
+    windowStart: str
+    windowEnd: str
+    items: List[ReleasedWorkItem]
+
+
 class ConfigResponse(BaseModel):
     jiraRootUrl: str
 

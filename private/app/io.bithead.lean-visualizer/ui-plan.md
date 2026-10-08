@@ -6,7 +6,7 @@ They are separate because UI testing is long and interruptible. The table below 
 
 ## What a flow is for
 
-A UI test proves the **wiring**: that a screen calls the right endpoint and puts the answer in the right place. The rules are settled by the private suite — the eight-week rate, the priority-log diff, who a route allows, the checkpoint window. Asserting those again through a browser buys nothing.
+A UI test proves the **wiring**: that a screen calls the right endpoint and puts the answer in the right place. The rules are settled by the private suite — the eight-week rate, the priority-log diff, who a route allows, the release window. Asserting those again through a browser buys nothing.
 
 So each flow below earns its place by catching what the private suite is blind to: a renamed field, a call sent to the wrong path, a response nobody reads, a menu item wired to nothing.
 
@@ -19,17 +19,17 @@ Dependency first.
 1. **Who opens what** comes first. Later flows open a window by its menu, and that menu depends on the role.
 2. **The board** next. The report, the schedule, and the other windows read what the board saved.
 3. **The capacity report**, then **the schedule**. Both are views of that save.
-4. **The windows the board opens** last: releases, checkpoint, tasks, finished work, notes, and a virtual feature.
+4. **The windows the board opens** last: releases, released work, tasks, finished work, notes, and a virtual feature.
 
 ## Flows
 
 | # | Flow | Spec | Must prove | Status |
 |---|---|---|---|---|
-| 1 | Who opens what | `lean-visualizer-access.spec.js` | An admin opens on the Board. Dashboards lists Board and Capacity report, and not Schedule. Board File lists Sync Feature Requests, Finished work, Releases, Save Checkpoint, Save Snapshot, and Schedule. An employee opens on the Capacity report, with Save Checkpoint hidden. Dashboards lists Board, Capacity report, and Schedule. The board opens and offers no way to edit it: File lists Finished work and Schedule. The schedule hides Manage Releases | **Done** — 2 specs |
+| 1 | Who opens what | `lean-visualizer-access.spec.js` | An admin opens on the Board. Dashboards lists Board and Capacity report, and not Schedule. Board File lists Sync Feature Requests, Finished work, Released work, Releases, Save Snapshot, and Schedule. An employee opens on the Capacity report, and Save Checkpoint is absent. Dashboards lists Board, Capacity report, and Schedule. The board opens and offers no way to edit it: File lists Finished work, Released work, and Schedule. The schedule hides Manage Releases | **Done** — 2 specs |
 | 2 | The board saves and reads back | `lean-visualizer-board.spec.js` | An operator, a track, and a backlog feature saved with `PUT /model` show in those tables. The feature cell is the issue key, then the name. Renaming the operator and reopening the board shows the new name. Blocked opens for a feature above the sync line and is absent on one below it | **Done** — 3 specs |
-| 3 | Capacity report | `lean-visualizer-report.spec.js` | Dashboards > Capacity report shows that operator. The rate row is Planned, Rate, Unplanned, Rate, Total Rate, and Weeks. The pillar table lists every pillar, including one with no features, with Open features and Distribution. An admin sees Save Checkpoint and Save Snapshot, and can open a feature's log. An employee sees that log and no Save Snapshot | **Done** — 3 specs |
+| 3 | Capacity report | `lean-visualizer-report.spec.js` | Dashboards > Capacity report shows that operator. The rate row is Planned, Rate, Unplanned, Rate, Total Rate, and Weeks. The pillar table lists every pillar, including one with no features, with Open features and Distribution. An admin sees Save Snapshot and no Save Checkpoint, and can open a feature's log. An employee sees that log and no Save Snapshot | **Done** — 3 specs |
 | 4 | Schedule | `lean-visualizer-schedule.spec.js` | File > Schedule shows the track's name and the feature on it. A release dated inside the next 180 days shows its version on the chart. A release dated before today does not | **Done** — 1 spec |
-| 5 | Windows the board opens | `lean-visualizer-windows.spec.js` | Releases lists a release dated today or later and leaves out one dated before today. Save Checkpoint lists a release dated today or earlier and is not saved. View Tasks shows the week it asked for. Finished work shows a year of 2026 or later. A note saves and reads back. A virtual feature saves onto the backlog and reads back | **Done** — 1 spec |
+| 5 | Windows the board opens | `lean-visualizer-windows.spec.js` | Releases lists a release dated today or later and leaves out one dated before today. Released work lists a release dated today or earlier, newest first, waits until one is chosen, and then shows the empty line. The Operator column is the third column. View Tasks shows the week it asked for. Finished work shows a year of 2026 or later. A note saves and reads back. A virtual feature saves onto the backlog and reads back | **Done** — 1 spec |
 
 ## Findings
 
@@ -41,7 +41,7 @@ Defects and blockers UI testing turns up, so a later session can tell a gap in c
 | 1 | Settings grants Employee with the license left off, because this app does not declare `licensed`. Access still requires the app in the session, so that account is refused and `GET /me` answers 401. The spec issues the license itself | No |
 | 3 | Weekly rates and pillar tags are written by the Jira sync. No route seeds either without calling Jira. Flow 3 proves the rows render, including zeros. The numbers themselves stay in the private suite | — |
 | 3 | The log spec writes priority snapshots on the live database, then deletes only the rows it added through `POST /api/debug/uitests/priority-snapshots/{bundle}/trim`. The board is restored with `PUT /model` | — |
-| 5 | Saving a checkpoint calls Jira. The spec opens the modal and reads the release. It does not click Save. Finished work names the fixture `finished-work-empty` through `PUT /api/debug/uitests/jira/{bundle}` and clears it when the spec ends. While that fixture is loaded, every Jira call from this app on this machine uses it | — |
+| 5 | Released work and Finished work name the fixture `finished-work-empty` through `PUT /api/debug/uitests/jira/{bundle}` and clear it when the spec ends. While that fixture is loaded, every Jira call from this app on this machine uses it. The stand-in returns no issues, so the window shows the empty line. Which epic is a row, and the release window, stay in `test_released_work`. A fixture dated to a fixed day would rot once today leaves that window | — |
 
 ## What every flow has to do
 

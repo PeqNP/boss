@@ -191,7 +191,7 @@ test.describe("the capacity report @window", () => {
       await expect(pillars.nth(index).locator("td")).toHaveText([name, count, share]);
     }
 
-    await expect(report.locator("button[name='checkpoint']")).toBeVisible();
+    await expect(report.locator("button[name='checkpoint']")).toHaveCount(0);
     await expect(report.locator("button[name='snapshot']")).toBeVisible();
   });
 

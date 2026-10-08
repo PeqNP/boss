@@ -1,87 +1,19 @@
-"""Lean Visualizer rules."""
+"""The dates of a release, and the epics finished inside them."""
 
-import base64
-import json
-import logging
-import random
-import re
-import sqlite3
-import time
-from datetime import date, datetime, timedelta
-from pathlib import Path
+from datetime import date, timedelta
 from typing import Any, Dict, List
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
-from urllib.request import Request as UrlRequest, urlopen
+from urllib.parse import urlencode
 
 from fastapi import HTTPException
-from lib import get_config
 
-from ..model import *
-from ..db import *
-from .time import *
-from .board import *
-from .jira import *
-from .schedule import *
+from ..model import ReleasedWorkItem
+from .board import normalize_release_date
+from .jira import extract_people
+from .time import is_local_date_in_range, local_today_iso, parse_jira_datetime
 
-
-def store_checkpoint_issues(
-    conn: sqlite3.Connection,
-    checkpoint_id: int,
-    issues: List[Dict[str, Any]],
-    operator_names: List[str],
-    window_start: str,
-    window_end: str,
-    developers_field: str,
-    trust_window: bool = False,
-) -> int:
-    """Credit operators for issues that moved to done inside the window.
-
-    A parent makes the credit planned. A developer who is not an operator is skipped.
-    """
-    start = date.fromisoformat(window_start)
-    end = date.fromisoformat(window_end)
-    operators = {name for name in operator_names if name != ""}
-    credited = 0
-    for issue in issues:
-        if not trust_window and not issue_completed_in_range(issue, start, end):
-            continue
-        fields = issue.get("fields") if isinstance(issue.get("fields"), dict) else {}
-        issue_key = str(issue.get("key") or "").strip()
-        if issue_key == "":
-            continue
-        parent = parent_task_label(fields)
-        planned = 1 if parent else 0
-        summary = str(fields.get("summary") or "").strip() or None
-        for name in extract_people(fields.get(developers_field)):
-            if name not in operators:
-                continue
-            insert_checkpoint_issue(
-                conn,
-                checkpoint_id,
-                name,
-                issue_key,
-                summary,
-                parent,
-                planned,
-            )
-            credited += 1
-    return credited
-
-def read_checkpoint_issues(conn: sqlite3.Connection, release_id: str) -> List[CheckpointIssue]:
-    ensure_checkpoint_tables(conn)
-    rows = checkpoint_issue_rows(conn, release_id)
-    return [
-        CheckpointIssue(
-            operatorName=str(row["operator_name"]),
-            issueKey=str(row["issue_key"]),
-            planned=bool(row["planned"]),
-        )
-        for row in rows
-    ]
 
 def checkpoint_window(state: Dict[str, Any], release_id: str) -> tuple[Dict[str, Any], str, str]:
-    """The release and the inclusive dates the weekly sync would use for it."""
+    """The release and the inclusive dates Finished Work would use for a year."""
     release = next((
         item for item in state.get("releases") or []
         if isinstance(item, dict) and str(item.get("id")) == release_id
@@ -105,82 +37,77 @@ def checkpoint_window(state: Dict[str, Any], release_id: str) -> tuple[Dict[str,
         window_start = (date.fromisoformat(release_date) - timedelta(days=13)).isoformat()
     return release, window_start, release_date
 
-def fetch_checkpoint_issues(
-    operator_names: List[str],
+def released_work_url(root: str, board_id: str, window_start: str, window_end: str) -> str:
+    """The Finished Work query, bounded by this release instead of a year."""
+    start_jira = date.fromisoformat(window_start).strftime("%Y/%m/%d")
+    end_jira = date.fromisoformat(window_end).strftime("%Y/%m/%d")
+    done_jql = (
+        "issuetype = Epic "
+        "AND statusCategory = Done "
+        f'AND status CHANGED TO Done DURING ("{start_jira}", "{end_jira}") '
+        "ORDER BY updated DESC"
+    )
+    board_query = urlencode({
+        "fields": "summary,issuetype,status,assignee,updated",
+        "jql": done_jql,
+        "expand": "changelog",
+    })
+    return f"{root}/rest/agile/1.0/board/{board_id}/issue?{board_query}"
+
+def released_work_items(
+    issues: List[Dict[str, Any]],
     window_start: str,
     window_end: str,
-) -> tuple[List[Dict[str, Any]], str]:
-    """Issues the weekly sync would count for this window, and the Developers field id."""
-    config = load_config()
-    headers = jira_headers(config)
-    planned = get_planned_board_names(config)
-    unplanned = get_unplanned_board_names(config)
-    scope = planned + [name for name in unplanned if name not in planned]
-    field_id = get_developers_field_id(config, headers)
-    jql = build_weekly_done_jql(operator_names, scope, window_start, window_end)
-    issues = fetch_weekly_done_issues(jira_root_url(config), headers, jql, field_id)
-    return issues, field_id
+) -> List[ReleasedWorkItem]:
+    """Epics whose status changed to Done inside the window."""
+    start = date.fromisoformat(window_start)
+    end = date.fromisoformat(window_end)
+    items: List[ReleasedWorkItem] = []
+    for issue in issues:
+        fields = issue.get("fields") if isinstance(issue.get("fields"), dict) else {}
+        if not _is_epic(fields):
+            continue
+        if not _moved_to_done(issue, start, end):
+            continue
+        key = str(issue.get("key") or "").strip()
+        if key == "":
+            continue
+        summary = str(fields.get("summary") or "").strip() or key
+        people = extract_people(fields.get("assignee"))
+        items.append(ReleasedWorkItem(
+            issueKey=key,
+            description=summary,
+            operatorName=people[0] if len(people) > 0 else "Unassigned",
+        ))
+    return items
 
-def save_checkpoint(
-    conn: sqlite3.Connection,
-    release_id: str,
-    issues: List[Dict[str, Any]] | None = None,
-    developers_field: str = "developers",
-    trust_window: bool = False,
-) -> CheckpointResponse:
-    state = read_board_state(conn)
-    release, window_start, release_date = checkpoint_window(state, release_id)
-    schedule = build_schedule(conn)
-    _, _, rates, _ = operator_rate_window(conn, local_now().date())
-    saved_at = local_now().isoformat(timespec="seconds")
-    ensure_checkpoint_tables(conn)
-    delete_checkpoint_for_release(conn, release_id)
-    checkpoint_id = insert_checkpoint(
-        conn,
-        release_id,
-        str(release.get("version") or ""),
-        release_date,
-        window_start,
-        release_date,
-        saved_at,
-        json.dumps([item.model_dump() for item in rates.values()]),
-    )
-    operator_names = [
-        str(item.get("name") or "").strip()
-        for item in state.get("operators") or []
-        if isinstance(item, dict)
-    ]
-    issue_count = store_checkpoint_issues(
-        conn,
-        checkpoint_id,
-        issues or [],
-        operator_names,
-        window_start,
-        release_date,
-        developers_field,
-        trust_window,
-    )
-    for track in schedule.tracks:
-        for bar in track.bars:
-            insert_checkpoint_forecast(
-                conn,
-                checkpoint_id,
-                bar.featureId,
-                bar.name,
-                bar.color,
-                track.id,
-                track.name,
-                bar.finishOn,
-            )
-    conn.commit()
-    from .snapshot import take_snapshot
-    take_snapshot(conn, "checkpoint")
-    return CheckpointResponse(
-        releaseId=release_id,
-        releaseVersion=str(release.get("version") or ""),
-        releaseDate=release_date,
-        windowStart=window_start,
-        windowEnd=release_date,
-        savedAt=saved_at,
-        issueCount=issue_count,
-    )
+def _is_epic(fields: Dict[str, Any]) -> bool:
+    kind = fields.get("issuetype")
+    if isinstance(kind, dict):
+        name = str(kind.get("name") or "")
+    else:
+        name = str(kind or "")
+    return name.strip().lower() == "epic"
+
+def _moved_to_done(issue: Dict[str, Any], start: date, end: date) -> bool:
+    changelog = issue.get("changelog") if isinstance(issue.get("changelog"), dict) else {}
+    histories = changelog.get("histories") if isinstance(changelog, dict) else []
+    if not isinstance(histories, list):
+        return False
+    for history in histories:
+        if not isinstance(history, dict):
+            continue
+        created = parse_jira_datetime(history.get("created"))
+        if not is_local_date_in_range(created, start, end):
+            continue
+        changes = history.get("items")
+        if not isinstance(changes, list):
+            continue
+        for change in changes:
+            if not isinstance(change, dict):
+                continue
+            if str(change.get("field") or "").strip().lower() != "status":
+                continue
+            if str(change.get("toString") or "").strip().lower() == "done":
+                return True
+    return False
