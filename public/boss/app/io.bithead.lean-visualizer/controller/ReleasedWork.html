@@ -5,6 +5,7 @@
       let releases = [];
       let payload = null;
       let requestId = 0;
+      let progress = null;
 
       function close() {
         view.ui.close();
@@ -55,22 +56,48 @@
       }
       this.viewDidLoad = viewDidLoad;
 
+      function closeProgress() {
+        if (isEmpty(progress)) {
+          return;
+        }
+        const current = progress;
+        progress = null;
+        current.ui.close();
+      }
+
       function clearList() {
         requestId += 1;
+        closeProgress();
         payload = null;
         render();
       }
 
       async function load(releaseId) {
         const mine = ++requestId;
-        const next = await os.network.get(
-          "/api/io.bithead.lean-visualizer/released-work?releaseId=" + encodeURIComponent(releaseId)
-        );
+        closeProgress();
+        const bar = await os.ui.showProgressBar("Loading released work...", null, true);
         if (mine !== requestId) {
+          if (!isEmpty(bar)) {
+            bar.ui.close();
+          }
           return;
         }
-        payload = next;
-        render();
+        progress = bar;
+        try {
+          const next = await os.network.get(
+            "/api/io.bithead.lean-visualizer/released-work?releaseId=" + encodeURIComponent(releaseId)
+          );
+          if (mine !== requestId) {
+            return;
+          }
+          payload = next;
+          render();
+        }
+        finally {
+          if (progress === bar) {
+            closeProgress();
+          }
+        }
       }
 
       function render() {

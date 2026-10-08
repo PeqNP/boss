@@ -8,7 +8,8 @@
  * later. A note and a virtual feature are written through the board and
  * are still there after it is opened again.
  *
- * Released work waits until a release is chosen. The empty stand-in
+ * Released work waits until a release is chosen. Choosing one shows the
+ * indeterminate progress modal until the list arrives. The empty stand-in
  * answers that call, not Jira. The private suite proves which epic is a
  * row. The live board is put back when the test ends.
  */
@@ -132,9 +133,27 @@ test.describe("windows the board opens @window", () => {
       `9.9.2  ${isoDaysFromToday(0)}`,
       `9.9.0  ${isoDaysFromToday(-14)}`
     ]);
-    await selectPopupOption(released, "release", "9.9.2");
-    await expect(released.locator("table[name='released']")).toContainText("No released work for this release.");
-    await expect(released.locator("span[name='completed-count']")).toHaveText("0");
+    let releaseFetch;
+    const held = new Promise((resolve) => {
+      releaseFetch = resolve;
+    });
+    await page.route("**/released-work**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    try {
+      await selectPopupOption(released, "release", "9.9.2");
+      const progress = windowByTitle(page, "Loading released work...");
+      await expect(progress.locator(".ui-progress-bar.indeterminate")).toBeVisible();
+      releaseFetch();
+      await expect(released.locator("table[name='released']")).toContainText("No released work for this release.");
+      await expect(released.locator("span[name='completed-count']")).toHaveText("0");
+      await expect(progress).toBeHidden();
+    }
+    finally {
+      releaseFetch();
+      await page.unroute("**/released-work**");
+    }
     await selectPopupOption(released, "release", "Release");
     await expect(released.locator("span[name='completed-count']")).toHaveText("");
     await expect(released.locator("table[name='released'] tbody")).toHaveText("");
