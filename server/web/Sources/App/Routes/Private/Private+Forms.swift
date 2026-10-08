@@ -79,4 +79,15 @@ enum PrivateForm {
     struct SendEvents: Content {
         let events: [bosslib.NotificationEvent]
     }
+
+    /// Supports games which require authentication with a durable session. The caller generates the password and does not keep it after Swift stores the bcrypt hash.
+    struct GameAccount: Content {
+        let email: String
+        let password: String
+        let fullName: String
+    }
+
+    struct GameSession: Content {
+        let userId: Int
+    }
 }

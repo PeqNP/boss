@@ -355,7 +355,7 @@ struct AccountService: AccountProvider {
             throw api.error.MFARequired()
         }
         
-        let session = try await makeUserSession(session: session, user: user)
+        let session = try await makeUserSession(session: session, user: user, lifetime: nil)
         return (user, session)
     }
     
@@ -417,7 +417,7 @@ struct AccountService: AccountProvider {
         )
     }
     
-    func makeUserSession(session: Database.Session, user: User) async throws -> UserSession {
+    func makeUserSession(session: Database.Session, user: User, lifetime: TimeInterval?) async throws -> UserSession {
         let conn = try await session.conn()
             
         // Try to create new session token ID 3 times
@@ -443,13 +443,15 @@ struct AccountService: AccountProvider {
         let apps: [ACLID] = try await api.acl.userApps(for: user)
         let roles: [ACLRoleID] = try await api.acl.userRoles(for: user)
         
+        let tokenLifetime = lifetime ?? Global.sessionTimeoutInSeconds
         let jwt = BOSSJWT(
             id: tokenID,
             issuedAt: .now,
             subject: String(user.id),
-            expiration: .now.addingTimeInterval(Global.sessionTimeoutInSeconds),
+            expiration: .now.addingTimeInterval(tokenLifetime),
             apps: apps,
-            roles: roles
+            roles: roles,
+            durable: tokenLifetime > Global.sessionTimeoutInSeconds
         )
         let accessToken = try api.signer.sign(jwt)
 
@@ -473,6 +475,17 @@ struct AccountService: AccountProvider {
         )
         guard let userId = User.ID(jwt.subject) else {
             throw api.error.InvalidJWT()
+        }
+        if jwt.durable {
+            // The activity clock lives in memory. A restart would otherwise
+            // drop a token that is still inside its expiration.
+            if await api.sessionStore.getSessionDate(for: userId) == nil {
+                await api.sessionStore.updateSession(
+                    for: userId,
+                    state: .init(date: Date.now, passedMfaChallenge: true)
+                )
+            }
+            return jwt
         }
         guard let state = await api.sessionStore.getSessionDate(for: userId) else {
             throw api.error.UserNotFoundInSessionStore()

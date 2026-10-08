@@ -34,4 +34,14 @@ enum Fragment {
     }
     
     struct OK: Content { }
+
+    /// Supports games which require authentication with a durable session. The password stays in Swift.
+    struct GameAccount: Content {
+        let id: Int
+    }
+
+    struct GameSession: Content {
+        let accessToken: String
+        let expiresAt: Int
+    }
 }

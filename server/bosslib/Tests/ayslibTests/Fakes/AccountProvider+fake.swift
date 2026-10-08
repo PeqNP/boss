@@ -86,7 +86,7 @@ class FakeAccountProvider: AccountProvider {
         try await _verifyMfa(session, authUser, code)
     }
     
-    func makeUserSession(session: bosslib.Database.Session, user: bosslib.User) async throws -> bosslib.UserSession {
+    func makeUserSession(session: bosslib.Database.Session, user: bosslib.User, lifetime: TimeInterval?) async throws -> bosslib.UserSession {
         try await _makeUserSession(session, user)
     }
     

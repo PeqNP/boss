@@ -43,7 +43,8 @@ class _JWTSigner: SignerProvider {
             subject: jwt.subject.value,
             expiration: jwt.expiration.value,
             apps: jwt.apps.value,
-            roles: jwt.roles.value
+            roles: jwt.roles.value,
+            durable: jwt.durable ?? false
         )
     }
 }

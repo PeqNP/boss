@@ -15,7 +15,10 @@ public struct BOSSJWT: Equatable, Sendable {
     /// every token naming those roles reaches the new arrangement without
     /// being re-minted.
     public var roles: [ACLRoleID]
-    
+    /// Skips the 15-minute inactivity cutoff. Some apps (games) need to mint these for a year.
+    /// Every other session leaves this false, and older tokens omit it.
+    public var durable: Bool = false
+
     struct ACLAppsClaim: JWTClaim, Equatable {
         var value: [ACLID]
     }
@@ -37,6 +40,7 @@ public struct BOSSJWT: Equatable, Sendable {
             case apps = "apps"
             // List of roles the user holds
             case roles = "roles"
+            case durable = "durable"
         }
 
         public var id: IDClaim
@@ -45,6 +49,8 @@ public struct BOSSJWT: Equatable, Sendable {
         public var expiration: ExpirationClaim
         public var apps: ACLAppsClaim
         public var roles: ACLRolesClaim
+        /// Absent on tokens minted before this claim existed.
+        public var durable: Bool?
         
         public func verify(using signer: JWTKit.JWTSigner) throws {
             try expiration.verifyNotExpired()
@@ -58,7 +64,8 @@ public struct BOSSJWT: Equatable, Sendable {
             subject: SubjectClaim(value: subject),
             expiration: ExpirationClaim(value: expiration),
             apps: ACLAppsClaim(value: apps),
-            roles: ACLRolesClaim(value: roles)
+            roles: ACLRolesClaim(value: roles),
+            durable: durable
         )
     }
 }

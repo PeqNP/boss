@@ -75,7 +75,67 @@ public func registerPrivate(_ app: Application) {
                 responseContentType: .application(.json)
             )
         }
-        
+
+        // These routes support games which require authentication with a durable session.
+        group.group("game") { game in
+            game.post("account") { req async throws -> Fragment.GameAccount in
+                let form = try req.content.decode(PrivateForm.GameAccount.self)
+                let (user, _) = try await api.account.createUser(
+                    admin: superUser(),
+                    email: form.email,
+                    password: form.password,
+                    fullName: form.fullName,
+                    verified: true
+                )
+                return Fragment.GameAccount(id: user.id)
+            }.openAPI(
+                summary: "Create a verified game account",
+                description: """
+                    These routes support games which require authentication \
+                    with a durable session. Creates a BOSS user that is \
+                    already verified and enabled, and sends no mail. * Only \
+                    available to private services.
+                    """,
+                body: .type(PrivateForm.GameAccount.self),
+                contentType: .application(.json),
+                response: .type(Fragment.GameAccount.self),
+                responseContentType: .application(.json)
+            )
+
+            game.post("session") { req async throws -> Fragment.GameSession in
+                let form = try req.content.decode(PrivateForm.GameSession.self)
+                let user = try await api.account.user(
+                    auth: superUser(),
+                    id: form.userId
+                )
+                // A year. Desktop sessions stay at 15 minutes of inactivity
+                // and a 12-hour token. This one skips that cutoff.
+                let session = try await api.account.makeUserSession(
+                    user: user,
+                    lifetime: 86_400 * 365
+                )
+                let expiresAt = Int(session.jwt.expiration.timeIntervalSince1970)
+                return Fragment.GameSession(
+                    accessToken: session.accessToken,
+                    expiresAt: expiresAt
+                )
+            }.openAPI(
+                summary: "Mint a year-long durable game session",
+                description: """
+                    These routes support games which require authentication \
+                    with a durable session. Mints a BOSS session for a user \
+                    id. The token lasts one year and skips the 15-minute \
+                    inactivity cutoff. The game server calls this only after \
+                    its own credential matches. * Only available to private \
+                    services.
+                    """,
+                body: .type(PrivateForm.GameSession.self),
+                contentType: .application(.json),
+                response: .type(Fragment.GameSession.self),
+                responseContentType: .application(.json)
+            )
+        }
+
         group.post("users") { req in
             let form = try req.content.decode(PrivateForm.LookupUsers.self)
             let users = try await api.account.lookupUsers(ids: form.ids, emails: form.emails)

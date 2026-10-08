@@ -22,7 +22,7 @@ protocol AccountProvider {
     func signIn(session: Database.Session, email: String?, password: String?) async throws -> (User, UserSession)
     func verifyCredentials(session: Database.Session, email: String?, password: String?) async throws -> User
     func verifyMfa(session: Database.Session, authUser: AuthenticatedUser, code: String?) async throws
-    func makeUserSession(session: Database.Session, user: User) async throws -> UserSession
+    func makeUserSession(session: Database.Session, user: User, lifetime: TimeInterval?) async throws -> UserSession
     func verifyAccessToken(session: Database.Session, _ accessToken: AccessToken?, refreshToken: Bool, verifyMfaChallenge: Bool) async throws -> UserSession
     func registerSlackCode(session: Database.Session, _ code: String?) async throws -> String
     func signOut(session: Database.Session, user: AuthenticatedUser) async throws
@@ -288,12 +288,15 @@ final public class AccountAPI {
     /// - Parameters:
     ///   - session: Database session
     ///   - user: User to create a new session for
+    ///   - lifetime: How long the token stays valid. `nil` uses the desktop
+    ///     session length. A longer lifetime also skips the inactivity cutoff.
     /// - Throws: If session could not be created
     public func makeUserSession(
         session: Database.Session = Database.session(),
-        user: User
+        user: User,
+        lifetime: TimeInterval? = nil
     ) async throws -> UserSession {
-        try await p.makeUserSession(session: session, user: user)
+        try await p.makeUserSession(session: session, user: user, lifetime: lifetime)
     }
 
     /// Verify an access token.
