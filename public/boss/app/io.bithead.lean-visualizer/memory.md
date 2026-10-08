@@ -3,8 +3,11 @@
 Lean Multi-Track Production Simulator: a release-forecasting board backed by Jira.
 Shipped and in daily use. The spec is [description.md](description.md). The built
 contract is [01-plan.md](../../../../private/app/io.bithead.lean-visualizer/plans/01-plan.md).
-The open feature plan is [02-c-level-reporting.md](../../../../private/app/io.bithead.lean-visualizer/plans/02-c-level-reporting.md).
-Stage 1 is built: the Report material-changes section and the Blockage document,
+[02-c-level-reporting.md](../../../../private/app/io.bithead.lean-visualizer/plans/02-c-level-reporting.md) is finished.
+The open feature plan is [03-released-work.md](../../../../private/app/io.bithead.lean-visualizer/plans/03-released-work.md).
+It is specified and waiting for confirmation. Stage 1 is next. It replaces Save Checkpoint
+with a Released work window. The stored checkpoint rows stay.
+Plan 02 Stage 1 is built: the Report material-changes section and the Blockage document,
 Stage 5 points Save Snapshot and the report at `POST /snapshots` and
 `GET /material-log`. Stage 2 is done:
 migration `1.1.0` creates the priority snapshot tables. The model schema
