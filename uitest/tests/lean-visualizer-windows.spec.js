@@ -119,7 +119,7 @@ test.describe("windows the board opens @window", () => {
     await expect(versions).toHaveCount(2);
     await expect(versions.nth(0)).toHaveValue("9.9.2");
     await expect(versions.nth(1)).toHaveValue("9.9.1");
-    await releases.getByRole("button", { name: "Cancel" }).click();
+    await releases.getByRole("button", { name: "Close" }).click();
     await expect(releases).toBeHidden();
 
     await clickMenuItem(page, "file-menu", "Released work");
