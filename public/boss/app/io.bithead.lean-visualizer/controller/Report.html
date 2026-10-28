@@ -237,18 +237,32 @@
         const start = parseIso(earliest);
         while (cursor >= start) {
           const sunday = isoDate(cursor);
-          choices.push({ id: sunday, name: `${sunday} – ${saturday(sunday)}` });
+          choices.push({ id: sunday, name: weekChoiceName(cursor) });
           cursor = addDays(cursor, -7);
         }
         return choices;
       }
 
       /**
-       * @param {string} sunday
+       * Sunday week number, the same `%U` the stored metrics use.
+       *
+       * @param {Date} sunday
+       * @returns {number}
+       */
+      function weekNumber(sunday) {
+        const yearStart = new Date(sunday.getFullYear(), 0, 1);
+        const yday = Math.round((sunday - yearStart) / 86400000);
+        return Math.floor((yday + 7 - sunday.getDay()) / 7);
+      }
+
+      /**
+       * @param {Date} sunday
        * @returns {string}
        */
-      function saturday(sunday) {
-        return isoDate(addDays(parseIso(sunday), 6));
+      function weekChoiceName(sunday) {
+        const month = String(sunday.getMonth() + 1).padStart(2, "0");
+        const day = String(sunday.getDate()).padStart(2, "0");
+        return `Week ${weekNumber(sunday)}: ${month}/${day}/${sunday.getFullYear()}`;
       }
 
       /**
@@ -349,7 +363,12 @@
           </thead>
           <tbody></tbody>
         </table>
-        <p class="report-legend">A work unit is one finished Jira issue. Planned means that issue had a parent feature request. The rate here divides the selected weeks' counts by the number of weeks in the span. The board's forecast uses a separate average of planned work over the last eight complete weeks. The bars below count each issue once. This table counts an issue once for each operator credited on it.</p>
+        <ul class="bullet-list">
+          <li>A work unit is one finished Jira issue that should take 1-2 days to complete.</li>
+          <li>Planned work are issues associated to a feature request. Unplanned are bugs or unscheduled work (small enhancements).</li>
+          <li>Rate is determined by the average work units completed over a period of time.</li>
+          <li>The expected rate for a developer is 2.5 work units / week.</li>
+        </ul>
       </div>
     </fieldset>
 
@@ -361,7 +380,6 @@
     <fieldset>
       <legend>In progress now</legend>
       <div class="vbox gap-10">
-        <p class="report-legend">This list is today's board.</p>
         <table name="tracks">
           <thead>
             <tr>
@@ -376,10 +394,10 @@
     </fieldset>
 
     <fieldset>
-      <legend>What moved a date</legend>
+      <legend>Material changes</legend>
       <div class="vbox gap-10">
         <fieldset>
-          <legend>Order and scope</legend>
+          <legend>Reprioritization</legend>
           <div class="five-rows">
             <table class="change-table" name="order">
               <thead>
@@ -395,7 +413,7 @@
           </div>
         </fieldset>
         <fieldset>
-          <legend>Waiting</legend>
+          <legend>Waiting (Blocked)</legend>
           <div class="five-rows">
             <table class="change-table" name="waiting">
               <thead>

@@ -16,7 +16,7 @@ The client sample is gone. `GET /rate` returns
 the eight-week `ReportResponse` the board reads. `CapacityReport` spells the span start
 `from_` because Python reserves `from`; the screen reads `from`.
 `PeriodRate`, `PillarCompleted`, `PeriodChange`, and `CurrentWork` stay apart
-from the eight-week and open-pillar models. The week row is `.report-toolbar`. From and To list the newest week first.
+from the eight-week and open-pillar models. The week row is `.report-toolbar`. From and To list the newest week first, labeled with the week number and that Sunday.
 Counts, percents, and which log line is in the span stay in `test_report`.
 `GET /released-work` asks Jira for the Done epics whose fix version is the selected release.
 The test substitutes `fetch_all_issues`. Save Snapshot is the only writer of a

@@ -4,7 +4,8 @@
  * The capacity report.
  *
  * Dashboards opens the report on the previous complete week. From and To
- * list that week first. Choosing the Sunday before that lengthens the
+ * label that week by its number and Sunday, and list it first. Choosing
+ * the Sunday before that lengthens the
  * span. The pillar section is bars,
  * the track names the feature sitting on it, and the two change tables
  * each receive a row. Counts, percents, and which log line falls in
@@ -22,8 +23,6 @@ import { signInAsAdmin, signInAs, bootBOSS, openApplication, windowByTitle,
 const BUNDLE = "io.bithead.lean-visualizer";
 const API = `/api/${BUNDLE}`;
 const EMPLOYEE = account("lean-employee");
-const EN_DASH = "\u2013";
-
 const PILLARS = [
   "Growth / Acquisition",
   "New Features / Retention",
@@ -143,13 +142,27 @@ function previousCompleteSunday() {
 }
 
 /**
- * The menu label for a Sunday–Saturday week.
+ * Sunday week number, the same `%U` the stored metrics use.
+ *
+ * @param {Date} sunday
+ * @returns {number}
+ */
+function weekNumber(sunday) {
+  const yearStart = new Date(sunday.getFullYear(), 0, 1);
+  const yday = Math.round((sunday - yearStart) / 86400000);
+  return Math.floor((yday + 7 - sunday.getDay()) / 7);
+}
+
+/**
+ * The menu label for a Sunday week.
  *
  * @param {Date} sunday
  * @returns {string}
  */
 function weekLabel(sunday) {
-  return `${isoDate(sunday)} ${EN_DASH} ${isoDate(addDays(sunday, 6))}`;
+  const month = String(sunday.getMonth() + 1).padStart(2, "0");
+  const day = String(sunday.getDate()).padStart(2, "0");
+  return `Week ${weekNumber(sunday)}: ${month}/${day}/${sunday.getFullYear()}`;
 }
 
 test.describe("the capacity report @window", () => {
