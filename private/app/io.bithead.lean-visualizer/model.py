@@ -4,7 +4,7 @@ from datetime import date
 from enum import Enum
 from typing import Any, Dict, List
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class Role(str, Enum):
@@ -112,6 +112,54 @@ class ReportResponse(BaseModel):
     asOf: str
     rates: ReportRates
     pillars: ReportPillars
+
+
+class PeriodRate(BaseModel):
+    operatorName: str
+    plannedTotal: int
+    plannedPerWeek: float
+    unplannedTotal: int
+    unplannedPerWeek: float
+    totalPerWeek: float
+    weeks: int
+
+
+class PillarCompleted(BaseModel):
+    pillar: str
+    count: int
+    share: float
+
+
+class PeriodChange(BaseModel):
+    date: str
+    featureId: str
+    issueKey: str
+    name: str
+    color: str
+    note: str
+    days: int | None
+    endedOn: str
+
+
+class CurrentWork(BaseModel):
+    operatorName: str
+    issueKey: str
+    name: str
+    finishOn: str
+
+
+class CapacityReport(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    # The screen reads `from`. Python reserves that word.
+    from_: str = Field(alias="from")
+    to: str
+    weekCount: int
+    rates: List[PeriodRate]
+    pillars: List[PillarCompleted]
+    order: List[PeriodChange]
+    waiting: List[PeriodChange]
+    tracks: List[CurrentWork]
 
 
 class CheckpointResponse(BaseModel):

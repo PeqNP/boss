@@ -7,10 +7,12 @@ contract is [01-plan.md](../../../../private/app/io.bithead.lean-visualizer/plan
 [03-released-work.md](../../../../private/app/io.bithead.lean-visualizer/plans/03-released-work.md)
 is done. Released work replaces Save Checkpoint. The stored checkpoint rows stay.
 [04-capacity-report.md](../../../../private/app/io.bithead.lean-visualizer/plans/04-capacity-report.md):
-Stage 1 is built. Stage 2 is next. The window shows a From/To span of complete
-weeks from a client sample. Pillar bars, today's tracks, and the two change
-tables stay on that sample until the route is wired. The week row is
-`.report-toolbar`. `description.md` stays as shipped until that plan ships.
+Stage 2 is built. Stage 3 is next. `CapacityReport` spells the span start
+`from_` because Python reserves `from`; the screen reads `from`.
+`PeriodRate`, `PillarCompleted`, `PeriodChange`, and `CurrentWork` stay apart
+from the eight-week and open-pillar models. The window still shows the client
+sample. The week row is `.report-toolbar`. `description.md` stays as shipped
+until that plan ships.
 `GET /released-work` asks Jira for the Done epics whose fix version is the selected release.
 The test substitutes `fetch_all_issues`. Save Snapshot is the only writer of a
 priority snapshot.
