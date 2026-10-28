@@ -105,7 +105,7 @@ Scheme `lean`. No `configure()` payload on the windows. `Checkpoint`, `Notes`, a
 
 ## Routes
 
-Every route requires a role. A path that already exists keeps that path. A route is added only when nothing today serves the call: `/me`, `/schedule`, `/report`, `/released-work`.
+Every route requires a role. A path that already exists keeps that path. A route is added only when nothing today serves the call: `/me`, `/schedule`, `/report`, `/rate`, `/released-work`.
 
 Prefix: `/api/io.bithead.lean-visualizer`.
 
@@ -121,7 +121,8 @@ Prefix: `/api/io.bithead.lean-visualizer`.
 | `GET` | `/finished-work` | `report.r` | Admin, Employee |
 | `GET` | `/me` | the role list | Admin, Employee |
 | `GET` | `/schedule` | `schedule.r` | Admin, Employee |
-| `GET` | `/report` | `report.r` | Admin, Employee |
+| `GET` | `/report?from=&to=` | `report.r` | Admin, Employee |
+| `GET` | `/rate` | `report.r` | Admin, Employee |
 | `GET` | `/released-work` | `report.r` | Admin, Employee |
 
 ## Stage 1 — UI/UX
@@ -235,10 +236,19 @@ Three sections, in this order:
 Save Checkpoint opens `Checkpoint`. After it saves, the report reloads.
 
 ```
-GET /report -> Report
+GET /report?from=&to= -> CapacityReport
     acl:   report.r
     who:   Admin, Employee
     scope: the one board
+           from and to are Sundays.
+           400 when either is missing, is not a Sunday, from is after to,
+           either week is before 28 December 2025, or either week is after
+           the previous complete week.
+
+GET /rate -> Report
+    acl:   report.r
+    who:   Admin, Employee
+    scope: the one board. The eight-week forecast the board reads.
 ```
 
 ### `Checkpoint`
@@ -557,7 +567,8 @@ Signatures:
 - `lib.save_board(revision, state) -> Board` raises on a stale revision
 - `lib.store_pillars(issues) -> None`
 - `lib.save_checkpoint(release_id, today) -> Checkpoint` raises when the date has not arrived or the release is missing
-- `lib.report(today) -> Report`
+- `lib.capacity_report(start, end) -> CapacityReport`
+- `lib.build_report() -> Report`
 
 ## Stage 5 — Integration
 
@@ -572,7 +583,8 @@ Replace each stub. Done when the Stage 3 groups pass against `test-lean-visualiz
 | `GET /schedule` | `Board`, `Schedule` | `lib.schedule` |
 | `GET /metrics-window` | `TaskMetrics` | the stored weeks |
 | `GET /finished-work` | `FinishedWork` | finished features |
-| `GET /report` | `Report` | `lib.report` |
+| `GET /report?from=&to=` | `Report` | `capacity_report` |
+| `GET /rate` | `Board` | `build_report` |
 | `GET /released-work` | `ReleasedWork` | the Done epics whose fix version is the release |
 
 `GET /metrics-window` and `GET /finished-work` gain the guard in the route table. No window stubs them. A caller with no role is refused on each.

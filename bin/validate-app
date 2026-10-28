@@ -641,8 +641,13 @@ def _declared_models(bundle):
             bases[name] = [b.strip() for b in match.group(2).split(",") if b.strip()]
             body = text[match.end():]
             end = re.search(r"^\S", body, re.M)
-            own[name] = set(re.findall(r"^    ([a-zA-Z][A-Za-z0-9]*)\s*:",
-                                       body[:end.start()] if end else body, re.M))
+            body_text = body[:end.start()] if end else body
+            fields = set(re.findall(r"^    ([a-zA-Z][A-Za-z0-9]*)\s*:", body_text, re.M))
+            fields.update(re.findall(
+                r"""Field\(\s*alias\s*=\s*["']([A-Za-z_][A-Za-z0-9_]*)["']""",
+                body_text,
+            ))
+            own[name] = fields
 
     def fields_of(name, seen=None):
         seen = seen or set()

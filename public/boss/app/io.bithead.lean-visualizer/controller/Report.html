@@ -4,45 +4,6 @@
 
       const API = "/api/io.bithead.lean-visualizer";
       const HISTORY_START = "2025-12-28";
-      // The sample in plans/04-capacity-report.md. A later stage replaces it
-      // with GET /report?from=&to=.
-      const SAMPLE = {
-        rates: [{
-          operatorName: "Ada",
-          plannedTotal: 4,
-          unplannedTotal: 1
-        }],
-        pillars: [
-          { pillar: "Growth / Acquisition", count: 10, share: 33.33 },
-          { pillar: "New Features / Retention", count: 20, share: 66.67 },
-          { pillar: "Tech Debt / Stability", count: 0, share: 0 },
-          { pillar: "Process Efficiency / Cost Savings", count: 0, share: 0 },
-          { pillar: "Unassigned", count: 0, share: 0 }
-        ],
-        order: [{
-          date: "2026-09-28",
-          featureId: "feat",
-          issueKey: "FR-10",
-          name: "Paint the wall",
-          color: "#336699",
-          note: "Reprioritized behind FR-9: Other work.",
-          days: 14
-        }],
-        waiting: [{
-          date: "2026-09-29",
-          featureId: "feat",
-          issueKey: "FR-10",
-          name: "Paint the wall",
-          color: "#336699",
-          note: "Waiting on the beta program.",
-          days: 7,
-          endedOn: ""
-        }],
-        tracks: [
-          { operatorName: "Ada", issueKey: "FR-10", name: "Paint the wall", finishOn: "2026-10-20" },
-          { operatorName: "Bea", issueKey: "", name: "", finishOn: "" }
-        ]
-      };
 
       let callerRole = "Admin";
       let jiraRootUrl = "";
@@ -50,16 +11,14 @@
       let toWeek = "";
 
       /**
-       * Records a priority snapshot.
-       *
-       * The change tables stay on the sample until the report route is live.
+       * Records a priority snapshot and reloads the selected weeks.
        */
       async function saveSnapshot() {
         const log = await os.network.post(`${API}/snapshots`);
         if (isEmpty(log)) {
           return;
         }
-        render();
+        await loadReport();
         view.ui.showMessage("Snapshot saved.");
       }
       this.saveSnapshot = saveSnapshot;
@@ -83,19 +42,18 @@
         view.ui.select("from").onchange = onFrom;
         view.ui.select("to").onchange = onTo;
         fillWeeks();
-        render();
+        view.ui.button("snapshot").hidden = callerRole !== "Admin";
         const model = await os.network.get(`${API}/model`);
         if (isEmpty(model) || isEmpty(model.config) || isEmpty(model.config.jiraRootUrl)) {
           jiraRootUrl = "";
         } else {
           jiraRootUrl = model.config.jiraRootUrl;
         }
-        render();
-        view.ui.button("snapshot").hidden = callerRole !== "Admin";
+        await loadReport();
       }
       this.viewDidLoad = viewDidLoad;
 
-      function onFrom() {
+      async function onFrom() {
         const value = view.ui.select("from").ui.selectedValue();
         if (isEmpty(value)) {
           return;
@@ -105,10 +63,10 @@
           toWeek = fromWeek;
         }
         fillWeeks();
-        render();
+        await loadReport();
       }
 
-      function onTo() {
+      async function onTo() {
         const value = view.ui.select("to").ui.selectedValue();
         if (isEmpty(value)) {
           return;
@@ -118,7 +76,7 @@
           fromWeek = toWeek;
         }
         fillWeeks();
-        render();
+        await loadReport();
       }
 
       /**
@@ -131,45 +89,20 @@
         view.ui.select("to").ui.selectValue(toWeek);
       }
 
-      function render() {
-        const report = sampleFor(fromWeek, toWeek);
+      /**
+       * Loads the selected weeks into the four sections.
+       */
+      async function loadReport() {
+        const report = await os.network.get(`${API}/report?from=${fromWeek}&to=${toWeek}`);
+        if (isEmpty(report)) {
+          return;
+        }
         view.ui.span("span").textContent = `${report.from} – ${saturday(report.to)}`;
         fillRates(report.rates);
         fillPillars(report.pillars);
         fillTracks(report.tracks);
         fillChanges(view.ui.table("order"), report.order, false, "No order changes in this period.");
         fillChanges(view.ui.table("waiting"), report.waiting, true, "No waiting time in this period.");
-      }
-
-      /**
-       * @param {string} from
-       * @param {string} to
-       * @returns {object}
-       */
-      function sampleFor(from, to) {
-        const weekCount = weeksBetween(from, to);
-        return {
-          from: from,
-          to: to,
-          weekCount: weekCount,
-          rates: SAMPLE.rates.map(function(row) {
-            const planned = Number(row.plannedTotal) || 0;
-            const unplanned = Number(row.unplannedTotal) || 0;
-            return {
-              operatorName: row.operatorName,
-              plannedTotal: planned,
-              plannedPerWeek: planned / weekCount,
-              unplannedTotal: unplanned,
-              unplannedPerWeek: unplanned / weekCount,
-              totalPerWeek: (planned + unplanned) / weekCount,
-              weeks: weekCount
-            };
-          }),
-          pillars: SAMPLE.pillars,
-          order: SAMPLE.order,
-          waiting: SAMPLE.waiting,
-          tracks: SAMPLE.tracks
-        };
       }
 
       function fillRates(rows) {
@@ -307,16 +240,6 @@
           cursor = addDays(cursor, 7);
         }
         return choices;
-      }
-
-      /**
-       * @param {string} from
-       * @param {string} to
-       * @returns {number}
-       */
-      function weeksBetween(from, to) {
-        const days = (parseIso(to) - parseIso(from)) / (24 * 60 * 60 * 1000);
-        return Math.round(days / 7) + 1;
       }
 
       /**

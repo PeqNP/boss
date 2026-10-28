@@ -1,6 +1,6 @@
 # 04 — Capacity report for a span of weeks
 
-Status: Stage 4 is built. Stage 5 is next.
+Status: Stage 5 is built. Stage 6 is next.
 
 This plan changes the capacity report so a reader can look at one week or a run of weeks. [01-plan.md](01-plan.md) stays the contract of the app that is already built. `description.md` changes when this feature ships.
 
