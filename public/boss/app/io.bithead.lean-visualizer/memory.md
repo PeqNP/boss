@@ -6,14 +6,18 @@ contract is [01-plan.md](../../../../private/app/io.bithead.lean-visualizer/plan
 [02-c-level-reporting.md](../../../../private/app/io.bithead.lean-visualizer/plans/02-c-level-reporting.md) is finished.
 [03-released-work.md](../../../../private/app/io.bithead.lean-visualizer/plans/03-released-work.md)
 is done. Released work replaces Save Checkpoint. The stored checkpoint rows stay.
-[04-capacity-report.md](../../../../private/app/io.bithead.lean-visualizer/plans/04-capacity-report.md):
-Stage 5 is built. Stage 6 is next. The report window calls
-`GET /report?from=&to=`. The client sample is gone. `GET /rate` returns
+[04-capacity-report.md](../../../../private/app/io.bithead.lean-visualizer/plans/04-capacity-report.md)
+is finished. `PillarOpen` stays apart from
+`PillarCompleted`, `ScheduleBar` from `CurrentWork`, and `RateOperator`
+from `PeriodRate`. The span rules stay in `lib/report.py`
+and the statements stay in `db.py`. The report window calls
+`GET /report?from=&to=` and opens on the previous complete week.
+The client sample is gone. `GET /rate` returns
 the eight-week `ReportResponse` the board reads. `CapacityReport` spells the span start
 `from_` because Python reserves `from`; the screen reads `from`.
 `PeriodRate`, `PillarCompleted`, `PeriodChange`, and `CurrentWork` stay apart
-from the eight-week and open-pillar models. The week row is `.report-toolbar`. `description.md` stays as shipped
-until that plan ships.
+from the eight-week and open-pillar models. The week row is `.report-toolbar`.
+Counts, percents, and which log line is in the span stay in `test_report`.
 `GET /released-work` asks Jira for the Done epics whose fix version is the selected release.
 The test substitutes `fetch_all_issues`. Save Snapshot is the only writer of a
 priority snapshot.
@@ -24,8 +28,9 @@ migration `1.1.0` creates the priority snapshot tables. The model schema
 version stays `1`. Stage 3 is done: `test_snapshot` covers the diff, and
 `take_snapshot` implements it. Stage 4 is done: `GET /report` no longer
 returns the fourteen-day change list. Stage 6 is done: the diff stays in `lib/snapshot.py` and its statements stay
-in `db.py`. Stage 8 is done: the report spec opens a feature log, and the
-board spec opens Blocked above the sync line. Every route
+in `db.py`. Stage 8 is done: the board spec opens Blocked above the sync line. The
+capacity report spec proves the selected weeks, and log membership stays
+in `test_report`. Every route
 requires a role. The routes are live and the board, schedule, report, and
 released work call them. The rate, the schedule, pillars, the board save, the
 fourteen-day change, who may call a route, and released work are tested.
@@ -111,6 +116,9 @@ the year's completed epics from Jira, one operator at a time. Released Work list
 
 ## Watch out for
 
+- Settings ACL `div[name=roles]` removes only the first `.acl-role` on an app
+  change. Lean Visualizer is the first app in that list, so `settings-acl.spec.js`
+  “show roles” sees two Employee rows.
 - Schema DDL is written twice: `migrate_to_1_0_0()` (called from `start()`) and the
   `ensure_*_table()` helpers. Change both or the two drift.
 - Weekly metric sync is non-additive: it DELETEs the target week's rows before INSERT, so

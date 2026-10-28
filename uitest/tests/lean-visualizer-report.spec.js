@@ -3,22 +3,25 @@
 /**
  * The capacity report.
  *
- * Dashboards opens the report, and the tables are the report response.
- * The eight-week arithmetic stays in the private suite. An operator with
- * no stored weeks is enough to prove the row is read: zeros, in the
- * column order the board's rate is built from.
+ * Dashboards opens the report on the previous complete week. Choosing
+ * the Sunday before that lengthens the span. The pillar section is bars,
+ * the track names the feature sitting on it, and the two change tables
+ * each receive a row. Counts, percents, and which log line falls in
+ * the span stay in the private suite. Recent weeks already hold
+ * snapshot lines, so the empty sentence is not required.
  *
  * The live board is put back when the test ends.
  */
 
 import { test, expect } from "@playwright/test";
 import { signInAsAdmin, signInAs, bootBOSS, openApplication, windowByTitle,
-         clickMenuItem, account, ensureAccount, closeAll } from "../lib/boss.js";
+         clickMenuItem, account, ensureAccount, closeAll, component,
+         selectPopupOption } from "../lib/boss.js";
 
 const BUNDLE = "io.bithead.lean-visualizer";
 const API = `/api/${BUNDLE}`;
-const DEBUG = "/api/debug/uitests";
 const EMPLOYEE = account("lean-employee");
+const EN_DASH = "\u2013";
 
 const PILLARS = [
   "Growth / Acquisition",
@@ -28,31 +31,30 @@ const PILLARS = [
   "Unassigned"
 ];
 
+const FEATURE = {
+  kind: "feature",
+  id: "feat-door",
+  issueKey: "FR-9001",
+  name: "Paint the door",
+  units: 3,
+  completedUnits: 1,
+  manualEstWeeks: 0,
+  done: false,
+  color: "#336699",
+  pinnedTrackId: null,
+  jiraIssueType: "Epic"
+};
+
 const FIXTURE = {
   operators: [{ id: "op-ada", name: "Ada Lane", trackId: "tr-platform" }],
-  tracks: [{ id: "tr-platform", name: "Platform", enabled: true, feature: null }],
-  backlog: [{
-    kind: "feature",
-    id: "feat-door",
-    issueKey: "FR-9001",
-    name: "Paint the door",
-    units: 3,
-    completedUnits: 1,
-    manualEstWeeks: 0,
-    done: false,
-    color: "#336699",
-    pinnedTrackId: null,
-    jiraIssueType: "Epic"
-  }],
+  tracks: [{ id: "tr-platform", name: "Platform", enabled: true, feature: FEATURE }],
+  backlog: [],
   releases: [],
   weeklyNotes: {}
 };
 
 /** The board as it was before this file replaced it. */
 let original = null;
-
-/** Snapshots taken after this id belong to the test. */
-let snapshotMark = null;
 
 /**
  * @param {import('@playwright/test').Page} page
@@ -75,40 +77,6 @@ async function grantEmployee(page, userId) {
     }
   });
   expect(granted.ok(), await granted.text()).toBe(true);
-}
-
-/**
- * Two snapshots with the door moved behind another feature, and a blockage.
- *
- * @param {import('@playwright/test').Page} page
- */
-async function seedChange(page) {
-  const model = await readModel(page);
-  const state = structuredClone(model.state);
-  const wall = {
-    kind: "feature",
-    id: "feat-wall",
-    issueKey: "FR-9002",
-    name: "Paint the wall",
-    units: 4,
-    completedUnits: 0,
-    manualEstWeeks: 0,
-    done: false,
-    color: "#225522",
-    pinnedTrackId: null,
-    jiraIssueType: "Epic"
-  };
-  await body(await page.request.post(`${API}/snapshots`), "POST /snapshots");
-  state.backlog = [wall, ...state.backlog];
-  state.backlog[1].blockages = [{
-    id: "b-door",
-    beganOn: "2026-09-28",
-    endedOn: "",
-    note: "Waiting on the vendor beta."
-  }];
-  const written = await writeModel(page, model.revision, state);
-  await body(await page.request.post(`${API}/snapshots`), "POST /snapshots");
-  return written;
 }
 
 /**
@@ -137,14 +105,55 @@ async function writeModel(page, revision, state) {
               "PUT /model");
 }
 
+/**
+ * A local calendar day, as `YYYY-MM-DD`.
+ *
+ * @param {Date} value
+ * @returns {string}
+ */
+function isoDate(value) {
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${value.getFullYear()}-${month}-${day}`;
+}
+
+/**
+ * @param {Date} day
+ * @param {number} count
+ * @returns {Date}
+ */
+function addDays(day, count) {
+  const next = new Date(day);
+  next.setDate(day.getDate() + count);
+  return next;
+}
+
+/**
+ * The Sunday that starts the previous complete week, at local midnight.
+ *
+ * @returns {Date}
+ */
+function previousCompleteSunday() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const sunday = new Date(today);
+  sunday.setDate(today.getDate() - today.getDay() - 7);
+  return sunday;
+}
+
+/**
+ * The menu label for a Sunday–Saturday week.
+ *
+ * @param {Date} sunday
+ * @returns {string}
+ */
+function weekLabel(sunday) {
+  return `${isoDate(sunday)} ${EN_DASH} ${isoDate(addDays(sunday, 6))}`;
+}
+
 test.describe("the capacity report @window", () => {
   test.beforeEach(async ({ page }) => {
     await signInAsAdmin(page);
-    const mark = await body(
-      await page.request.get(`${DEBUG}/priority-snapshots/${BUNDLE}`),
-      "snapshot mark"
-    );
-    snapshotMark = mark.afterId;
     const model = await readModel(page);
     original = model.state;
     await writeModel(page, model.revision, FIXTURE);
@@ -153,12 +162,6 @@ test.describe("the capacity report @window", () => {
   test.afterEach(async ({ page }) => {
     await closeAll(page, [BUNDLE]);
     await signInAsAdmin(page);
-    if (snapshotMark !== null) {
-      await body(await page.request.post(`${DEBUG}/priority-snapshots/${BUNDLE}/trim`, {
-        data: { afterId: snapshotMark }
-      }), "trim snapshots");
-      snapshotMark = null;
-    }
     if (original === null) {
       return;
     }
@@ -167,53 +170,52 @@ test.describe("the capacity report @window", () => {
     original = null;
   });
 
-  test("the report shows the operator, the rates, and every pillar", async ({ page }) => {
+  test("the report opens on the previous complete week", async ({ page }) => {
+    const sunday = previousCompleteSunday();
+    const label = weekLabel(sunday);
     await bootBOSS(page);
     await openApplication(page, BUNDLE);
     await expect(windowByTitle(page, "Board")).toBeVisible();
     await clickMenuItem(page, "go-menu", "Capacity report");
 
     const report = windowByTitle(page, "Capacity report");
+    await expect(report.locator("span[name='span']")).toHaveText(label);
+    await expect(component(report, "ui-popup-menu", "from").locator(".ui-popup-label")).toHaveText(label);
+    await expect(component(report, "ui-popup-menu", "to").locator(".ui-popup-label")).toHaveText(label);
+
     await expect(report.locator("table[name='rates'] th")).toHaveText([
       "Operator", "Planned", "Rate", "Unplanned", "Rate", "Total Rate", "Weeks"
     ]);
     const ada = report.locator("table[name='rates'] tbody tr", { hasText: "Ada Lane" });
     await expect(ada.locator("td")).toHaveText([
-      "Ada Lane", "0", "0.00", "0", "0.00", "0.00", "0"
+      "Ada Lane", "0", "0.00", "0", "0.00", "0.00", "1"
     ]);
 
-    const pillars = report.locator("table[name='open-pillars'] tbody tr");
-    await expect(pillars).toHaveCount(PILLARS.length);
-    for (let index = 0; index < PILLARS.length; index++) {
-      const name = PILLARS[index];
-      const count = name === "Unassigned" ? "1" : "0";
-      const share = name === "Unassigned" ? "100%" : "0%";
-      await expect(pillars.nth(index).locator("td")).toHaveText([name, count, share]);
-    }
+    await expect(report.locator("div[name='pillars'] .pillar-name")).toHaveText(PILLARS);
+    await expect(report.locator("div[name='pillars'] .pillar-row")).toHaveCount(PILLARS.length);
+    await expect(report.locator("table[name='open-pillars']")).toHaveCount(0);
+
+    const track = report.locator("table[name='tracks'] tbody tr", { hasText: "Ada Lane" });
+    await expect(track).toContainText("FR-9001");
+    await expect(track).toContainText("Paint the door");
+
+    await expect(report.locator("table[name='order'] tbody tr")).not.toHaveCount(0);
+    await expect(report.locator("table[name='waiting'] tbody tr")).not.toHaveCount(0);
 
     await expect(report.locator("button[name='checkpoint']")).toHaveCount(0);
     await expect(report.locator("button[name='snapshot']")).toBeVisible();
+
+    const earlier = addDays(sunday, -7);
+    await selectPopupOption(report, "from", weekLabel(earlier));
+    await expect(report.locator("span[name='span']")).toHaveText(
+      `${isoDate(earlier)} ${EN_DASH} ${isoDate(addDays(sunday, 6))}`
+    );
+    await expect(ada.locator("td")).toHaveText([
+      "Ada Lane", "0", "0.00", "0", "0.00", "0.00", "2"
+    ]);
   });
 
-  test("a feature log opens from the material changes", async ({ page }) => {
-    await seedChange(page);
-    await bootBOSS(page);
-    await openApplication(page, BUNDLE);
-    await clickMenuItem(page, "go-menu", "Capacity report");
-    const report = windowByTitle(page, "Capacity report");
-    const door = report.locator("table[name='changes'] tr", { hasText: "FR-9001" });
-    await door.getByRole("button", { name: "Log" }).click();
-    const log = windowByTitle(page, "Log");
-    await expect(log.locator("table[name='logs']")).toContainText("Reprioritized behind FR-9002: Paint the wall.");
-    await expect(log.locator("table[name='logs']")).toContainText("Waiting on the vendor beta.");
-    await expect(log.locator("table[name='logs']")).toContainText("TBD");
-    await expect(log.locator("table[name='logs']")).toContainText("—");
-    await log.getByRole("button", { name: "Close" }).click();
-    await expect(log).toBeHidden();
-  });
-
-  test("an employee sees the log without Save Snapshot", async ({ page }) => {
-    await seedChange(page);
+  test("an employee opens the report without Save Snapshot", async ({ page }) => {
     await ensureAccount(page, EMPLOYEE);
     const users = await (await page.request.get("/account/users")).json();
     const user = users.users.find((item) => item.name === EMPLOYEE.email);
@@ -223,9 +225,8 @@ test.describe("the capacity report @window", () => {
     await bootBOSS(page);
     await openApplication(page, BUNDLE);
     const report = windowByTitle(page, "Capacity report");
+    await expect(report).toBeVisible();
     await expect(report.locator("button[name='snapshot']")).toBeHidden();
-    await report.locator("table[name='changes'] tr", { hasText: "FR-9001" })
-      .getByRole("button", { name: "Log" }).click();
-    await expect(windowByTitle(page, "Log")).toContainText("Reprioritized behind FR-9002: Paint the wall.");
+    await expect(report.locator("span[name='span']")).toHaveText(weekLabel(previousCompleteSunday()));
   });
 });

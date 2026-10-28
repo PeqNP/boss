@@ -1,8 +1,8 @@
 # 04 — Capacity report for a span of weeks
 
-Status: Stage 5 is built. Stage 6 is next.
+Status: done. Stage 8 is built.
 
-This plan changes the capacity report so a reader can look at one week or a run of weeks. [01-plan.md](01-plan.md) stays the contract of the app that is already built. `description.md` changes when this feature ships.
+This plan changes the capacity report so a reader can look at one week or a run of weeks. [01-plan.md](01-plan.md) stays the contract of the app that is already built. `description.md` describes the selected weeks.
 
 The board keeps forecasting from the eight-week rate. This report shows the rate of the weeks that were selected.
 
