@@ -97,7 +97,6 @@
         if (isEmpty(report)) {
           return;
         }
-        view.ui.span("span").textContent = `${report.from} – ${saturday(report.to)}`;
         fillRates(report.rates);
         fillPillars(report.pillars);
         fillTracks(report.tracks);
@@ -226,18 +225,20 @@
       }
 
       /**
+       * Sundays from `latest` back to `earliest`, so the menu opens on the newest week.
+       *
        * @param {string} earliest
        * @param {string} latest
        * @returns {Array<{id: string, name: string}>}
        */
       function weekChoices(earliest, latest) {
         const choices = [];
-        let cursor = parseIso(earliest);
-        const end = parseIso(latest);
-        while (cursor <= end) {
-          const start = isoDate(cursor);
-          choices.push({ id: start, name: `${start} – ${saturday(start)}` });
-          cursor = addDays(cursor, 7);
+        let cursor = parseIso(latest);
+        const start = parseIso(earliest);
+        while (cursor >= start) {
+          const sunday = isoDate(cursor);
+          choices.push({ id: sunday, name: `${sunday} – ${saturday(sunday)}` });
+          cursor = addDays(cursor, -7);
         }
         return choices;
       }
@@ -332,7 +333,7 @@
     </div>
 
     <fieldset>
-      <legend>Planned and unplanned (<span name="span"></span>)</legend>
+      <legend>Planned vs Unplanned</legend>
       <div class="vbox gap-10">
         <table name="rates">
           <thead>

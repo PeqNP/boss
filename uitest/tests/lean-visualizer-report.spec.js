@@ -3,8 +3,9 @@
 /**
  * The capacity report.
  *
- * Dashboards opens the report on the previous complete week. Choosing
- * the Sunday before that lengthens the span. The pillar section is bars,
+ * Dashboards opens the report on the previous complete week. From and To
+ * list that week first. Choosing the Sunday before that lengthens the
+ * span. The pillar section is bars,
  * the track names the feature sitting on it, and the two change tables
  * each receive a row. Counts, percents, and which log line falls in
  * the span stay in the private suite. Recent weeks already hold
@@ -179,9 +180,11 @@ test.describe("the capacity report @window", () => {
     await clickMenuItem(page, "go-menu", "Capacity report");
 
     const report = windowByTitle(page, "Capacity report");
-    await expect(report.locator("span[name='span']")).toHaveText(label);
+    await expect(report.locator("legend", { hasText: "Planned vs Unplanned" })).toHaveText("Planned vs Unplanned");
     await expect(component(report, "ui-popup-menu", "from").locator(".ui-popup-label")).toHaveText(label);
     await expect(component(report, "ui-popup-menu", "to").locator(".ui-popup-label")).toHaveText(label);
+    await expect(component(report, "ui-popup-menu", "from").locator(".ui-popup-choice").nth(0)).toHaveText(label);
+    await expect(component(report, "ui-popup-menu", "from").locator(".ui-popup-choice").nth(1)).toHaveText(weekLabel(addDays(sunday, -7)));
 
     await expect(report.locator("table[name='rates'] th")).toHaveText([
       "Operator", "Planned", "Rate", "Unplanned", "Rate", "Total Rate", "Weeks"
@@ -207,12 +210,11 @@ test.describe("the capacity report @window", () => {
 
     const earlier = addDays(sunday, -7);
     await selectPopupOption(report, "from", weekLabel(earlier));
-    await expect(report.locator("span[name='span']")).toHaveText(
-      `${isoDate(earlier)} ${EN_DASH} ${isoDate(addDays(sunday, 6))}`
-    );
     await expect(ada.locator("td")).toHaveText([
       "Ada Lane", "0", "0.00", "0", "0.00", "0.00", "2"
     ]);
+    await expect(component(report, "ui-popup-menu", "to").locator(".ui-popup-choice").nth(0)).toHaveText(label);
+    await expect(component(report, "ui-popup-menu", "to").locator(".ui-popup-choice").nth(1)).toHaveText(weekLabel(earlier));
   });
 
   test("an employee opens the report without Save Snapshot", async ({ page }) => {
@@ -227,6 +229,7 @@ test.describe("the capacity report @window", () => {
     const report = windowByTitle(page, "Capacity report");
     await expect(report).toBeVisible();
     await expect(report.locator("button[name='snapshot']")).toBeHidden();
-    await expect(report.locator("span[name='span']")).toHaveText(weekLabel(previousCompleteSunday()));
+    await expect(report.locator("legend", { hasText: "Planned vs Unplanned" })).toHaveText("Planned vs Unplanned");
+    await expect(component(report, "ui-popup-menu", "from").locator(".ui-popup-label")).toHaveText(weekLabel(previousCompleteSunday()));
   });
 });
