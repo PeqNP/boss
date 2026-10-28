@@ -148,37 +148,81 @@ table[name="logs"] .log-note {
   text-overflow: ellipsis;
 }
 
-table[name="changes"] {
+.ui-popup-menu.week {
+  --popup-width: 220px;
+}
+
+/* An hbox in this window shrinks to nothing unless the row keeps its height. */
+.report-toolbar {
+  flex-shrink: 0;
+}
+
+.ui-popup-menu.week .ui-popup-choices {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.report-legend {
+  margin: 0;
+}
+
+.pillar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pillar-name {
+  width: 18em;
+  flex: none;
+}
+
+.pillar-track {
+  flex: 1;
+  height: 16px;
+  background: #e6e6e6;
+}
+
+.pillar-fill {
+  display: block;
+  height: 100%;
+  background: #336699;
+}
+
+.pillar-value {
+  width: 8em;
+  flex: none;
+  text-align: right;
+  white-space: nowrap;
+}
+
+table.change-table {
   table-layout: fixed;
   width: 100%;
 }
 
-table[name="changes"] th.log,
-table[name="changes"] td.log {
-  width: 5em;
-}
-
-table[name="changes"] td.change-feature {
+table.change-table td.change-feature {
   overflow: hidden;
 }
 
-table[name="changes"] .feature-name {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-}
-
-table[name="changes"] .key-part {
-  flex: none;
+table.change-table .key-part {
   white-space: pre;
 }
 
-table[name="changes"] .feature-desc {
-  flex: 1;
+table.change-table .feature-desc {
   overflow: hidden;
   white-space: pre;
   text-overflow: ellipsis;
-  min-width: 0;
+}
+
+table.change-table th:first-child,
+table.change-table td:first-child,
+table.change-table th:nth-child(4),
+table.change-table td:nth-child(4),
+table.change-table th:nth-child(5),
+table.change-table td:nth-child(5) {
+  width: 8em;
+  white-space: nowrap;
 }
 
 .task-scroll table,

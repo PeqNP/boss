@@ -3,129 +3,277 @@
     function $(this.id)(view) {
 
       const API = "/api/io.bithead.lean-visualizer";
+      const HISTORY_START = "2025-12-28";
+      // The sample in plans/04-capacity-report.md. A later stage replaces it
+      // with GET /report?from=&to=.
+      const SAMPLE = {
+        rates: [{
+          operatorName: "Ada",
+          plannedTotal: 4,
+          unplannedTotal: 1
+        }],
+        pillars: [
+          { pillar: "Growth / Acquisition", count: 10, share: 33.33 },
+          { pillar: "New Features / Retention", count: 20, share: 66.67 },
+          { pillar: "Tech Debt / Stability", count: 0, share: 0 },
+          { pillar: "Process Efficiency / Cost Savings", count: 0, share: 0 },
+          { pillar: "Unassigned", count: 0, share: 0 }
+        ],
+        order: [{
+          date: "2026-09-28",
+          featureId: "feat",
+          issueKey: "FR-10",
+          name: "Paint the wall",
+          color: "#336699",
+          note: "Reprioritized behind FR-9: Other work.",
+          days: 14
+        }],
+        waiting: [{
+          date: "2026-09-29",
+          featureId: "feat",
+          issueKey: "FR-10",
+          name: "Paint the wall",
+          color: "#336699",
+          note: "Waiting on the beta program.",
+          days: 7,
+          endedOn: ""
+        }],
+        tracks: [
+          { operatorName: "Ada", issueKey: "FR-10", name: "Paint the wall", finishOn: "2026-10-20" },
+          { operatorName: "Bea", issueKey: "", name: "", finishOn: "" }
+        ]
+      };
+
       let callerRole = "Admin";
       let jiraRootUrl = "";
-      let materialLog = { features: [] };
+      let fromWeek = "";
+      let toWeek = "";
 
       /**
-       * Records a priority snapshot and shows the diff it produced.
+       * Records a priority snapshot.
+       *
+       * The change tables stay on the sample until the report route is live.
        */
       async function saveSnapshot() {
-        const log = await os.network.post(API + "/snapshots");
+        const log = await os.network.post(`${API}/snapshots`);
         if (isEmpty(log)) {
           return;
         }
-        materialLog = log;
-        renderLog(log);
+        render();
         view.ui.showMessage("Snapshot saved.");
       }
       this.saveSnapshot = saveSnapshot;
 
       /**
-       * Opens the log for one feature.
-       *
-       * @param {string} featureId
-       */
-      async function openLog(featureId) {
-        const feature = (materialLog.features || []).find(function(item) {
-          return item.featureId === featureId;
-        });
-        if (isEmpty(feature)) {
-          return;
-        }
-        const child = await $(app.controller).loadController("MaterialLog");
-        child.ui.show(function(ctrl) {
-          ctrl.configure({ name: feature.name, entries: feature.entries });
-        });
-      }
-      this.openLog = openLog;
-
-      /**
        * @param {{role: string}} options - Admin sees Save Snapshot
        */
       function configure(options) {
-        callerRole = options && options.role ? options.role : "Admin";
+        if (isEmpty(options) || isEmpty(options.role)) {
+          callerRole = "Admin";
+          return;
+        }
+        callerRole = options.role;
       }
       this.configure = configure;
 
       async function viewDidLoad() {
-        reload();
+        fromWeek = isoDate(previousCompleteSunday());
+        toWeek = fromWeek;
+        // A popup reports a choice through select.onchange and does not dispatch a change event.
+        view.ui.select("from").onchange = onFrom;
+        view.ui.select("to").onchange = onTo;
+        fillWeeks();
+        render();
+        const model = await os.network.get(`${API}/model`);
+        if (isEmpty(model) || isEmpty(model.config) || isEmpty(model.config.jiraRootUrl)) {
+          jiraRootUrl = "";
+        } else {
+          jiraRootUrl = model.config.jiraRootUrl;
+        }
+        render();
+        view.ui.button("snapshot").hidden = callerRole !== "Admin";
       }
       this.viewDidLoad = viewDidLoad;
 
-      async function reload() {
-        const report = await os.network.get("/api/io.bithead.lean-visualizer/report");
-        const model = await os.network.get("/api/io.bithead.lean-visualizer/model");
-        jiraRootUrl = model.config && model.config.jiraRootUrl ? model.config.jiraRootUrl : "";
-        render(report);
-        materialLog = await os.network.get(API + "/material-log");
-        if (!isEmpty(materialLog)) {
-          renderLog(materialLog);
-        }
-        const writing = callerRole !== "Admin";
-        view.ui.button("snapshot").hidden = writing;
-      }
-
-      function render(report) {
-        view.ui.span("as-of").textContent = report.asOf;
-        view.ui.span("rate-window").textContent = report.rates.windowStart + " – " + report.rates.windowEnd;
-        fill(view.ui.table("rates"), report.rates.operators.map(function(row) {
-          const plannedRate = Number(row.plannedPerWeek) || 0;
-          const unplannedRate = Number(row.unplannedPerWeek) || 0;
-          return [
-            row.operatorName,
-            row.plannedTotal,
-            twoPlaces(plannedRate),
-            row.unplannedTotal,
-            twoPlaces(unplannedRate),
-            twoPlaces(plannedRate + unplannedRate),
-            row.weeksCounted
-          ];
-        }));
-        fill(view.ui.table("open-pillars"), report.pillars.open.map(function(row) {
-          return [row.pillar, row.featureCount, percentText(row.share)];
-        }));
-      }
-
-      function renderLog(log) {
-        const changes = view.ui.table("changes").querySelector("tbody");
-        changes.innerHTML = "";
-        if (isEmpty(log.previousSavedAt)) {
-          const tr = document.createElement("tr");
-          tr.innerHTML = "<td colspan=\"2\">A snapshot is the baseline.</td>";
-          changes.appendChild(tr);
+      function onFrom() {
+        const value = view.ui.select("from").ui.selectedValue();
+        if (isEmpty(value)) {
           return;
         }
-        if (log.features.length === 0) {
-          const tr = document.createElement("tr");
-          tr.innerHTML = "<td colspan=\"2\">No changes since the last snapshot.</td>";
-          changes.appendChild(tr);
+        fromWeek = value;
+        if (fromWeek > toWeek) {
+          toWeek = fromWeek;
+        }
+        fillWeeks();
+        render();
+      }
+
+      function onTo() {
+        const value = view.ui.select("to").ui.selectedValue();
+        if (isEmpty(value)) {
           return;
         }
-        for (const feature of log.features) {
-          const tr = document.createElement("tr");
-          tr.innerHTML = "<td class=\"change-feature\"><span class=\"feature-name\">"
-            + dot(feature.color) + featureLine(feature) + "</span></td>"
-            + "<td class=\"log\"><button type=\"button\" class=\"primary\" data-log=\"" + feature.featureId + "\">Log</button></td>";
-          changes.appendChild(tr);
+        toWeek = value;
+        if (toWeek < fromWeek) {
+          fromWeek = toWeek;
         }
-        changes.onclick = function(event) {
-          const button = event.target.closest("[data-log]");
-          if (isEmpty(button)) {
-            return;
-          }
-          openLog(button.dataset.log);
+        fillWeeks();
+        render();
+      }
+
+      /**
+       * Fills From and To with the Sundays the span allows.
+       */
+      function fillWeeks() {
+        view.ui.select("from").ui.addNewOptions(weekChoices(HISTORY_START, toWeek));
+        view.ui.select("from").ui.selectValue(fromWeek);
+        view.ui.select("to").ui.addNewOptions(weekChoices(fromWeek, isoDate(previousCompleteSunday())));
+        view.ui.select("to").ui.selectValue(toWeek);
+      }
+
+      function render() {
+        const report = sampleFor(fromWeek, toWeek);
+        view.ui.span("span").textContent = `${report.from} – ${saturday(report.to)}`;
+        fillRates(report.rates);
+        fillPillars(report.pillars);
+        fillTracks(report.tracks);
+        fillChanges(view.ui.table("order"), report.order, false, "No order changes in this period.");
+        fillChanges(view.ui.table("waiting"), report.waiting, true, "No waiting time in this period.");
+      }
+
+      /**
+       * @param {string} from
+       * @param {string} to
+       * @returns {object}
+       */
+      function sampleFor(from, to) {
+        const weekCount = weeksBetween(from, to);
+        return {
+          from: from,
+          to: to,
+          weekCount: weekCount,
+          rates: SAMPLE.rates.map(function(row) {
+            const planned = Number(row.plannedTotal) || 0;
+            const unplanned = Number(row.unplannedTotal) || 0;
+            return {
+              operatorName: row.operatorName,
+              plannedTotal: planned,
+              plannedPerWeek: planned / weekCount,
+              unplannedTotal: unplanned,
+              unplannedPerWeek: unplanned / weekCount,
+              totalPerWeek: (planned + unplanned) / weekCount,
+              weeks: weekCount
+            };
+          }),
+          pillars: SAMPLE.pillars,
+          order: SAMPLE.order,
+          waiting: SAMPLE.waiting,
+          tracks: SAMPLE.tracks
         };
       }
 
+      function fillRates(rows) {
+        fill(view.ui.table("rates"), rows.map(function(row) {
+          return [
+            row.operatorName,
+            row.plannedTotal,
+            twoPlaces(row.plannedPerWeek),
+            row.unplannedTotal,
+            twoPlaces(row.unplannedPerWeek),
+            twoPlaces(row.totalPerWeek),
+            row.weeks
+          ];
+        }));
+      }
+
+      function fillPillars(rows) {
+        const host = view.ui.div("pillars");
+        host.innerHTML = "";
+        let max = 0;
+        for (const row of rows) {
+          max = Math.max(max, Number(row.count) || 0);
+        }
+        for (const row of rows) {
+          const count = Number(row.count) || 0;
+          const width = max === 0 ? 0 : (count / max) * 100;
+          const line = document.createElement("div");
+          line.className = "pillar-row";
+          line.innerHTML = `<span class="pillar-name">${escapeHtml(row.pillar)}</span>`
+            + `<span class="pillar-track"><span class="pillar-fill" style="width: ${width}%"></span></span>`
+            + `<span class="pillar-value">${escapeHtml(count)}  ${escapeHtml(percentText(row.share))}</span>`;
+          host.appendChild(line);
+        }
+      }
+
+      function fillTracks(rows) {
+        const body = view.ui.table("tracks").querySelector("tbody");
+        body.innerHTML = "";
+        for (const row of rows) {
+          const tr = document.createElement("tr");
+          const feature = isEmpty(row.name) ? "" : featureLine(row);
+          tr.innerHTML = `<td>${escapeHtml(row.operatorName)}</td>`
+            + `<td class="change-feature">${feature}</td>`
+            + `<td>${escapeHtml(row.finishOn)}</td>`;
+          body.appendChild(tr);
+        }
+      }
+
+      /**
+       * @param {HTMLTableElement} table
+       * @param {Array<object>} rows
+       * @param {boolean} showEnd
+       * @param {string} emptyText
+       */
+      function fillChanges(table, rows, showEnd, emptyText) {
+        const body = table.querySelector("tbody");
+        body.innerHTML = "";
+        const columns = showEnd ? 5 : 4;
+        if (isEmpty(rows)) {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `<td colspan="${columns}">${escapeHtml(emptyText)}</td>`;
+          body.appendChild(tr);
+          return;
+        }
+        const ordered = rows.slice().sort(function(a, b) {
+          if (a.date < b.date) {
+            return 1;
+          }
+          if (a.date > b.date) {
+            return -1;
+          }
+          return 0;
+        });
+        for (const row of ordered) {
+          const tr = document.createElement("tr");
+          const end = isEmpty(row.endedOn) ? "TBD" : row.endedOn;
+          const days = isEmpty(row.days) ? "" : row.days;
+          tr.innerHTML = `<td>${escapeHtml(row.date)}</td>`
+            + `<td class="change-feature">${featureLine(row)}</td>`
+            + `<td class="note">${escapeHtml(row.note)}</td>`
+            + `<td>${escapeHtml(days)}</td>`
+            + (showEnd ? `<td>${escapeHtml(end)}</td>` : "");
+          body.appendChild(tr);
+        }
+      }
+
+      function fill(table, rows) {
+        const body = table.querySelector("tbody");
+        body.innerHTML = "";
+        for (const row of rows) {
+          const tr = document.createElement("tr");
+          tr.innerHTML = row.map(function(cell) {
+            return `<td>${escapeHtml(cell)}</td>`;
+          }).join("");
+          body.appendChild(tr);
+        }
+      }
+
       function featureLine(feature) {
-        const name = "<span class=\"feature-desc\">" + escapeHtml(feature.name) + "</span>";
         const key = featureKey(feature);
         if (isEmpty(key)) {
-          return " " + name;
+          return `${dot(feature.color)} <span class="feature-desc">${escapeHtml(feature.name)}</span>`;
         }
-        return "<span class=\"key-part\"> " + key + "</span><span class=\"feature-desc\">: "
-          + escapeHtml(feature.name) + "</span>";
+        return `${dot(feature.color)}<span class="key-part"> ${key}</span><span class="feature-desc">: ${escapeHtml(feature.name)}</span>`;
       }
 
       function featureKey(feature) {
@@ -137,13 +285,87 @@
         if (isEmpty(root)) {
           return escapeHtml(key);
         }
-        return "<a class=\"jira-key\" href=\"" + root + "/browse/" + encodeURIComponent(key)
-          + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + escapeHtml(key) + "</a>";
+        return `<a class="jira-key" href="${root}/browse/${encodeURIComponent(key)}" target="_blank" rel="noopener noreferrer">${escapeHtml(key)}</a>`;
       }
 
       function dot(color) {
-        return "<span style=\"display:inline-block;width:12px;height:12px;border-radius:50%;background:"
-          + color + ";vertical-align:middle\"></span>";
+        return `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:${color};vertical-align:middle"></span>`;
+      }
+
+      /**
+       * @param {string} earliest
+       * @param {string} latest
+       * @returns {Array<{id: string, name: string}>}
+       */
+      function weekChoices(earliest, latest) {
+        const choices = [];
+        let cursor = parseIso(earliest);
+        const end = parseIso(latest);
+        while (cursor <= end) {
+          const start = isoDate(cursor);
+          choices.push({ id: start, name: `${start} – ${saturday(start)}` });
+          cursor = addDays(cursor, 7);
+        }
+        return choices;
+      }
+
+      /**
+       * @param {string} from
+       * @param {string} to
+       * @returns {number}
+       */
+      function weeksBetween(from, to) {
+        const days = (parseIso(to) - parseIso(from)) / (24 * 60 * 60 * 1000);
+        return Math.round(days / 7) + 1;
+      }
+
+      /**
+       * @param {string} sunday
+       * @returns {string}
+       */
+      function saturday(sunday) {
+        return isoDate(addDays(parseIso(sunday), 6));
+      }
+
+      /**
+       * @param {string} value
+       * @returns {Date}
+       */
+      function parseIso(value) {
+        const parts = value.split("-");
+        return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      }
+
+      /**
+       * @param {Date} day
+       * @param {number} count
+       * @returns {Date}
+       */
+      function addDays(day, count) {
+        const next = new Date(day);
+        next.setDate(day.getDate() + count);
+        return next;
+      }
+
+      /**
+       * @param {Date} value
+       * @returns {string}
+       */
+      function isoDate(value) {
+        const month = String(value.getMonth() + 1).padStart(2, "0");
+        const day = String(value.getDate()).padStart(2, "0");
+        return `${value.getFullYear()}-${month}-${day}`;
+      }
+
+      /**
+       * @returns {Date}
+       */
+      function previousCompleteSunday() {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const sunday = new Date(today);
+        sunday.setDate(today.getDate() - today.getDay() - 7);
+        return sunday;
       }
 
       function twoPlaces(value) {
@@ -152,19 +374,7 @@
 
       function percentText(value) {
         const rounded = Math.round((Number(value) || 0) * 100) / 100;
-        return String(rounded) + "%";
-      }
-
-      function fill(table, rows) {
-        const body = table.querySelector("tbody");
-        body.innerHTML = "";
-        for (const row of rows) {
-          const tr = document.createElement("tr");
-          tr.innerHTML = row.map(function(cell) {
-            return "<td>" + escapeHtml(cell) + "</td>";
-          }).join("");
-          body.appendChild(tr);
-        }
+        return `${rounded}%`;
       }
 
       function escapeHtml(value) {
@@ -181,17 +391,25 @@
     <div class="title"><span>Capacity report</span></div>
   </div>
 
-  <div class="container vbox gap-20 resizable" style="width: 760px; height: 560px;">
-    <div class="hbox gap-10">
-      <div class="read-only">
-        <label>As of</label>
-        <span name="as-of"></span>
+  <div class="container vbox gap-20 resizable" style="width: 840px; height: 640px;">
+    <div class="hbox gap-10 report-toolbar">
+      <div class="ui-popup-menu week intrinsic">
+        <label for="from">From</label>
+        <select name="from">
+          <option value="">Week</option>
+        </select>
+      </div>
+      <div class="ui-popup-menu week intrinsic">
+        <label for="to">To</label>
+        <select name="to">
+          <option value="">Week</option>
+        </select>
       </div>
       <button name="snapshot" class="primary" onclick="$(this.controller).saveSnapshot();">Save Snapshot</button>
     </div>
 
     <fieldset>
-      <legend>Planned and unplanned (<span name="rate-window"></span>)</legend>
+      <legend>Planned and unplanned (<span name="span"></span>)</legend>
       <div class="vbox gap-10">
         <table name="rates">
           <thead>
@@ -202,7 +420,30 @@
               <th title="Unplanned tasks in these weeks">Unplanned</th>
               <th title="Unplanned tasks per week">Rate</th>
               <th title="Planned rate plus unplanned rate">Total Rate</th>
-              <th title="Weeks in the average">Weeks</th>
+              <th title="Weeks in the span">Weeks</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <p class="report-legend">A work unit is one finished Jira issue. Planned means that issue had a parent feature request. The rate here divides the selected weeks' counts by the number of weeks in the span. The board's forecast uses a separate average of planned work over the last eight complete weeks. The bars below count each issue once. This table counts an issue once for each operator credited on it.</p>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Finished work by pillar</legend>
+      <div class="vbox gap-10" name="pillars"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>In progress now</legend>
+      <div class="vbox gap-10">
+        <p class="report-legend">This list is today's board.</p>
+        <table name="tracks">
+          <thead>
+            <tr>
+              <th title="Operator">Operator</th>
+              <th title="Feature on the operator's track"><span class="column-name">Feature</span></th>
+              <th title="Estimated finish">Estimated finish</th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -211,26 +452,41 @@
     </fieldset>
 
     <fieldset>
-      <legend>Strategic pillar</legend>
+      <legend>What moved a date</legend>
       <div class="vbox gap-10">
-        <table name="open-pillars">
-          <thead>
-            <tr><th title="Pillar">Pillar</th><th title="Open features in this pillar">Open features</th><th title="Share of open features">Distribution</th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </fieldset>
-
-    <fieldset>
-      <legend>Material changes</legend>
-      <div class="vbox gap-10">
-        <table name="changes">
-          <thead>
-            <tr><th title="Feature"><span class="column-name">Feature</span></th><th class="log" title="Log"><span class="column-name">Log</span></th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
+        <fieldset>
+          <legend>Order and scope</legend>
+          <div class="five-rows">
+            <table class="change-table" name="order">
+              <thead>
+                <tr>
+                  <th title="Date">Date</th>
+                  <th title="Feature"><span class="column-name">Feature</span></th>
+                  <th title="Note"><span class="column-name">Note</span></th>
+                  <th title="Days">Days</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Waiting</legend>
+          <div class="five-rows">
+            <table class="change-table" name="waiting">
+              <thead>
+                <tr>
+                  <th title="Date">Date</th>
+                  <th title="Feature"><span class="column-name">Feature</span></th>
+                  <th title="Note"><span class="column-name">Note</span></th>
+                  <th title="Days">Days</th>
+                  <th title="End">End</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </fieldset>
       </div>
     </fieldset>
   </div>

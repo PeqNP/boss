@@ -6,12 +6,17 @@ contract is [01-plan.md](../../../../private/app/io.bithead.lean-visualizer/plan
 [02-c-level-reporting.md](../../../../private/app/io.bithead.lean-visualizer/plans/02-c-level-reporting.md) is finished.
 [03-released-work.md](../../../../private/app/io.bithead.lean-visualizer/plans/03-released-work.md)
 is done. Released work replaces Save Checkpoint. The stored checkpoint rows stay.
+[04-capacity-report.md](../../../../private/app/io.bithead.lean-visualizer/plans/04-capacity-report.md):
+Stage 1 is built. Stage 2 is next. The window shows a From/To span of complete
+weeks from a client sample. Pillar bars, today's tracks, and the two change
+tables stay on that sample until the route is wired. The week row is
+`.report-toolbar`. `description.md` stays as shipped until that plan ships.
 `GET /released-work` asks Jira for the Done epics whose fix version is the selected release.
 The test substitutes `fetch_all_issues`. Save Snapshot is the only writer of a
 priority snapshot.
 Plan 02 Stage 1 is built: the Report material-changes section and the Blockage document,
-Stage 5 points Save Snapshot and the report at `POST /snapshots` and
-`GET /material-log`. Stage 2 is done:
+Stage 5 pointed Save Snapshot at `POST /snapshots`. The report no longer
+loads `GET /material-log`. Stage 2 is done:
 migration `1.1.0` creates the priority snapshot tables. The model schema
 version stays `1`. Stage 3 is done: `test_snapshot` covers the diff, and
 `take_snapshot` implements it. Stage 4 is done: `GET /report` no longer
