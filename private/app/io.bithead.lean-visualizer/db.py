@@ -357,6 +357,31 @@ def read_priority_log_entries(conn: sqlite3.Connection, snapshot_id: int) -> Lis
         (snapshot_id,),
     ).fetchall()
 
+def priority_log_rows(conn: sqlite3.Connection) -> List[sqlite3.Row]:
+    """Every log line, with the snapshot date and the feature's issue key."""
+    return conn.execute(
+        """
+        SELECT e.snapshot_id,
+               e.feature_id,
+               e.name,
+               e.color,
+               e.kind,
+               e.ahead_feature_id,
+               e.began_on,
+               e.ended_on,
+               e.note,
+               e.days,
+               s.saved_at,
+               f.issue_key
+        FROM priority_log_entries AS e
+        JOIN priority_snapshots AS s ON s.id = e.snapshot_id
+        LEFT JOIN priority_snapshot_features AS f
+          ON f.snapshot_id = e.snapshot_id
+         AND f.feature_id = e.feature_id
+        ORDER BY e.id
+        """
+    ).fetchall()
+
 def read_priority_snapshot_finished(conn: sqlite3.Connection, snapshot_id: int) -> List[sqlite3.Row]:
     return conn.execute(
         "SELECT * FROM priority_snapshot_finished WHERE snapshot_id = ? ORDER BY name",
@@ -767,6 +792,57 @@ def replace_operator_metric_week(
             unplanned_work_week,
         ),
     )
+
+def replace_operator_metric_tasks(
+    conn: sqlite3.Connection,
+    operator_name: str,
+    metric_year: int,
+    metric_week_number: int,
+    week_start: str,
+    week_end: str,
+    synced_at: str,
+    tasks: List[OperatorMetricTask],
+) -> None:
+    """Replace one operator's issues for a week. Other operators stay."""
+    conn.execute(
+        """
+        DELETE FROM visualizer_operator_metric_tasks
+        WHERE operator_name = ? AND metric_year = ? AND metric_week_number = ?
+        """,
+        (operator_name, metric_year, metric_week_number),
+    )
+    for task in tasks:
+        conn.execute(
+            """
+            INSERT INTO visualizer_operator_metric_tasks (
+                operator_name,
+                metric_year,
+                metric_week_number,
+                week_start,
+                week_end,
+                issue_key,
+                issue_description,
+                parent_task,
+                planned,
+                release_version,
+                synced_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                operator_name,
+                metric_year,
+                metric_week_number,
+                week_start,
+                week_end,
+                task.issueKey,
+                task.description,
+                task.parentTask,
+                1 if task.planned else 0,
+                task.releaseVersion,
+                synced_at,
+            ),
+        )
 
 def operator_weeks_since(
     conn: sqlite3.Connection,

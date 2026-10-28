@@ -64,11 +64,17 @@ def record_operator_week(
     week_start: date,
     units_week: int,
     unplanned_work_week: int,
+    issues: List[Dict[str, Any]] | None = None,
 ) -> None:
-    """Store one operator week the way the weekly sync does, without calling Jira."""
+    """Store one operator week the way the weekly sync does, without calling Jira.
+
+    `issues` replaces that operator's finished issues for the week. Other
+    operators' issues for the same week stay. Omit it to leave issues alone.
+    """
     ensure_operator_metrics_table(conn)
     year, week_number = week_identifier_for_date(week_start)
     start, end = week_bounds_for_date(week_start)
+    synced_at = local_now().isoformat(timespec="seconds")
     replace_operator_metric_week(
         conn,
         operator_name,
@@ -77,8 +83,33 @@ def record_operator_week(
         start,
         start,
         end,
-        local_now().isoformat(timespec="seconds"),
+        synced_at,
         units_week,
         unplanned_work_week,
     )
+    if issues is not None:
+        ensure_operator_metric_tasks_table(conn)
+        tasks = []
+        for issue in issues:
+            parent = str(issue.get("parentTask") or "").strip()
+            planned = issue.get("planned")
+            if planned is None:
+                planned = parent != ""
+            tasks.append(OperatorMetricTask(
+                issueKey=str(issue.get("issueKey") or "").strip(),
+                description=issue.get("description"),
+                parentTask=parent,
+                planned=bool(planned),
+                releaseVersion=str(issue.get("releaseVersion") or ""),
+            ))
+        replace_operator_metric_tasks(
+            conn,
+            operator_name,
+            year,
+            week_number,
+            start,
+            end,
+            synced_at,
+            tasks,
+        )
     conn.commit()

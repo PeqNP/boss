@@ -61,6 +61,19 @@ def week_sunday(day):
     return day - timedelta(days=(day.weekday() + 1) % 7)
 
 
+def previous_complete_sunday():
+    """The Sunday that opened the last week that has finished."""
+    return week_sunday(date.today()) - timedelta(days=7)
+
+
+def finished_issue(key, parent=""):
+    return {
+        "issueKey": key,
+        "parentTask": parent,
+        "planned": parent != "",
+    }
+
+
 def operator(name, track_id=""):
     return {"id": name.lower(), "name": name, "trackId": track_id}
 
@@ -98,7 +111,11 @@ def bar_names(schedule):
 # --- The exceptions ------------------------------------------------------
 #
 # A stored week is what the Jira weekly sync writes. These tests record the
-# week directly so they do not call Jira, and so a week can sit in the past.
+# week, and the issues in it, directly so they do not call Jira, and so a
+# week can sit in the past.
+#
+# A copied reorder is what a later snapshot writes. Those tests call
+# `take_snapshot` and set the process clock so the copy is a later day.
 
 
 # --- The Jira list is substituted ---------------------------------------
@@ -532,7 +549,7 @@ def test_pillar():
         conn.close()
 
 
-def test_report():
+def test_report(monkeypatch):
     # describe: finished epics are handed to the grouping
     rows = {
         item.pillar: item.featureCount
@@ -546,34 +563,327 @@ def test_report():
     assert rows["Tech Debt / Stability"] == 1, "it: a feature with two pillars counts in each"
     assert rows["Unassigned"] == 1, "it: a missing pillar is Unassigned"
 
-    today = date.today()
+    def named_rate(report, name):
+        return next(item for item in report.rates if item.operatorName == name)
+
+    def named_pillar(report, name):
+        return next(item for item in report.pillars if item.pillar == name)
+
+    sunday = previous_complete_sunday()
+
+    # describe: from and to are the same week
     state = lv.default_visualizer_state()
     state["operators"] = [operator("Ada")]
-    state["backlog"] = [feature(
-        "debt", "Debt", issueKey="FR-3", units=5, completedUnits=1
-    )]
     conn, _saved = open_board(state)
     try:
-        lv.record_operator_week(conn, "Ada", date(2025, 12, 28), 3, 1)
-        lv.store_pillars(conn, [{"issueKey": "FR-3", "pillars": ["Tech Debt / Stability"]}])
-        report = lv.build_report(conn)
-
-        # describe: no checkpoint is stored
-        assert report.asOf == iso(today), "it: the report returns without a change list"
-
-        # describe: weeks are stored from 28 December 2025
-        week = next(item for item in report.rates.history if item.weekStart == "2025-12-28")
-        assert week.operators[0].operatorName == "Ada", "it: history includes that week"
-        assert week.operators[0].planned == 2, "it: the stored planned count is on that week"
-        assert week.operators[0].unplanned == 1, "it: the stored unplanned count is on that week"
-        assert week.weekStart == min(item.weekStart for item in report.rates.history), "it: that week is the start of history"
-
-        # describe: open features have remaining units
-        opened = {item.pillar: item for item in report.pillars.open}
-        assert opened["Tech Debt / Stability"].remainingUnits == 4, "it: the open pillar rows sum those units"
-        assert report.rates.windowStart > "2025-12-28", "it: the rate window stays the recent eight weeks"
+        lv.record_operator_week(conn, "Ada", sunday, 5, 1)
+        report = lv.capacity_report(conn, sunday, sunday)
+        ada = named_rate(report, "Ada")
+        assert report.from_ == iso(sunday), "it: the rate divides by one week"
+        assert report.to == iso(sunday), "it: the rate divides by one week"
+        assert report.weekCount == 1, "it: the rate divides by one week"
+        assert ada.plannedTotal == 4, "it: the rate divides by one week"
+        assert ada.plannedPerWeek == 4, "it: the rate divides by one week"
+        assert ada.unplannedTotal == 1, "it: the rate divides by one week"
+        assert ada.unplannedPerWeek == 1, "it: the rate divides by one week"
+        assert ada.totalPerWeek == 5, "it: the rate divides by one week"
+        assert ada.weeks == 1, "it: the rate divides by one week"
     finally:
         conn.close()
+
+    # describe: the span is two weeks and one of them has no stored row
+    earlier = sunday - timedelta(days=7)
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada"), operator("Bea")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", earlier, 4, 0)
+        report = lv.capacity_report(conn, earlier, sunday)
+        ada = named_rate(report, "Ada")
+        bea = named_rate(report, "Bea")
+        assert report.weekCount == 2, "it: that week counts as zero and the rate divides by two"
+        assert ada.plannedTotal == 4, "it: that week counts as zero and the rate divides by two"
+        assert ada.plannedPerWeek == 2, "it: that week counts as zero and the rate divides by two"
+        assert ada.weeks == 2, "it: that week counts as zero and the rate divides by two"
+        assert bea.plannedTotal == 0, "it: that week counts as zero and the rate divides by two"
+        assert bea.weeks == 2, "it: that week counts as zero and the rate divides by two"
+    finally:
+        conn.close()
+
+    # describe: an issue credits two operators
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada"), operator("Bea")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", sunday, 2, 0, issues=[
+            finished_issue("BDG-1", "FR-9"),
+            finished_issue("BDG-2", "FR-8"),
+        ])
+        lv.record_operator_week(conn, "Bea", sunday, 1, 0, issues=[
+            finished_issue("BDG-1", "FR-9"),
+        ])
+        lv.store_pillars(conn, [
+            {"issueKey": "FR-9", "pillars": ["Growth / Acquisition"]},
+            {"issueKey": "FR-8", "pillars": ["Tech Debt / Stability"]},
+        ])
+        report = lv.capacity_report(conn, sunday, sunday)
+        assert named_rate(report, "Ada").plannedTotal == 2, "it: each operator's planned total includes it"
+        assert named_rate(report, "Bea").plannedTotal == 1, "it: each operator's planned total includes it"
+        assert named_pillar(report, "Growth / Acquisition").count == 1, "it: the pillar count includes it once"
+        assert named_pillar(report, "Tech Debt / Stability").count == 1, "it: the pillar count includes it once"
+    finally:
+        conn.close()
+
+    # describe: the parent feature request has two pillars
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", earlier, 1, 0, issues=[
+            finished_issue("BDG-1", "FR-1"),
+        ])
+        lv.record_operator_week(conn, "Ada", sunday, 1, 0, issues=[
+            finished_issue("BDG-1", "FR-1"),
+        ])
+        lv.store_pillars(conn, [{"issueKey": "FR-1", "pillars": [
+            "Growth / Acquisition",
+            "New Features / Retention",
+        ]}])
+        report = lv.capacity_report(conn, earlier, sunday)
+        growth = named_pillar(report, "Growth / Acquisition")
+        retained = named_pillar(report, "New Features / Retention")
+        assert growth.count == 1, "it: the issue counts in both"
+        assert retained.count == 1, "it: the issue counts in both"
+        assert growth.share == 100, "it: the percent is the count divided by the distinct issues"
+        assert retained.share == 100, "it: the percent is the count divided by the distinct issues"
+        assert named_pillar(report, "Unassigned").count == 0, "it: the issue counts in both"
+    finally:
+        conn.close()
+
+    # describe: the parent has no pillar
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", sunday, 1, 0, issues=[
+            finished_issue("BDG-1", "FR-1"),
+        ])
+        lv.store_pillars(conn, [{"issueKey": "FR-1", "pillars": []}])
+        report = lv.capacity_report(conn, sunday, sunday)
+        assert named_pillar(report, "Unassigned").count == 1, "it: the issue is Unassigned"
+        assert named_pillar(report, "Unassigned").share == 100, "it: the issue is Unassigned"
+        assert named_pillar(report, "Growth / Acquisition").count == 0, "it: the issue is Unassigned"
+    finally:
+        conn.close()
+
+    # describe: the issue has no parent
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", sunday, 1, 1, issues=[
+            finished_issue("BDG-1"),
+        ])
+        report = lv.capacity_report(conn, sunday, sunday)
+        assert named_pillar(report, "Unassigned").count == 1, "it: the issue is Unassigned"
+        assert named_pillar(report, "Growth / Acquisition").count == 0, "it: the issue is Unassigned"
+    finally:
+        conn.close()
+
+    # describe: the span has no finished issues
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada")]
+    conn, _saved = open_board(state)
+    try:
+        report = lv.capacity_report(conn, sunday, sunday)
+        assert [item.pillar for item in report.pillars] == [
+            "Growth / Acquisition",
+            "New Features / Retention",
+            "Tech Debt / Stability",
+            "Process Efficiency / Cost Savings",
+            "Unassigned",
+        ], "it: every pillar is 0 and 0%"
+        assert [item.count for item in report.pillars] == [0, 0, 0, 0, 0], "it: every pillar is 0 and 0%"
+        assert [item.share for item in report.pillars] == [0, 0, 0, 0, 0], "it: every pillar is 0 and 0%"
+    finally:
+        conn.close()
+
+    snap = sys.modules[lv.take_snapshot.__module__]
+
+    def at(day):
+        def _now():
+            return datetime(day.year, day.month, day.day, 9, 0, 0)
+        return _now
+
+    # describe: a reorder was written in the span and copied onto a later snapshot
+    # The newest snapshot drops that line and records a scope change, so the
+    # reorder lives only on an earlier snapshot.
+    span = sunday - timedelta(days=7)
+    written = span + timedelta(days=1)
+    copied = span + timedelta(days=2)
+    dropped = span + timedelta(days=3)
+    alpha = feature("alpha", "Alpha", issueKey="FR-10", color="#336699")
+    beta = feature("beta", "Beta", issueKey="FR-9", color="#336699")
+    conn, saved = open_board(board([alpha, beta, divider()]))
+    try:
+        monkeypatch.setattr(snap, "local_now", at(written))
+        lv.take_snapshot(conn, "snapshot")
+        saved = lv.upsert_model_row(conn, board([beta, alpha, divider()]), saved.revision)
+        lv.take_snapshot(conn, "snapshot")
+        monkeypatch.setattr(snap, "local_now", at(copied))
+        lv.take_snapshot(conn, "snapshot")
+        monkeypatch.setattr(snap, "local_now", at(dropped))
+        saved = lv.upsert_model_row(
+            conn,
+            board([
+                feature("alpha", "Alpha", issueKey="FR-10", color="#336699", units=5),
+                divider(),
+                beta,
+            ]),
+            saved.revision,
+        )
+        lv.take_snapshot(conn, "snapshot")
+        report = lv.capacity_report(conn, span, span)
+        reorder = [
+            item for item in report.order
+            if item.note == "Reprioritized behind FR-9: Beta."
+        ]
+        assert len(reorder) == 1, "it: one order line"
+        assert reorder[0].date == iso(written), "it: dated the day it was written"
+    finally:
+        conn.close()
+
+    # describe: a blockage began in the span
+    inside = span + timedelta(days=2)
+    before = span - timedelta(days=2)
+    conn, saved = open_board(board([
+        feature("alpha", "Alpha", issueKey="FR-1"),
+        feature("beta", "Beta", issueKey="FR-2"),
+        divider(),
+    ]))
+    try:
+        monkeypatch.setattr(snap, "local_now", at(inside))
+        lv.take_snapshot(conn, "snapshot")
+        saved = lv.upsert_model_row(conn, board([
+            feature("alpha", "Alpha", issueKey="FR-1", blockages=[{
+                "id": "old",
+                "beganOn": iso(before),
+                "endedOn": "",
+                "note": "Waiting on the old vendor.",
+            }]),
+            feature("beta", "Beta", issueKey="FR-2", blockages=[{
+                "id": "new",
+                "beganOn": iso(inside),
+                "endedOn": "",
+                "note": "Waiting on the beta program.",
+            }]),
+            divider(),
+        ]), saved.revision)
+        lv.take_snapshot(conn, "snapshot")
+        report = lv.capacity_report(conn, span, span)
+        assert [item.note for item in report.waiting] == [
+            "Waiting on the beta program.",
+        ], "it: one waiting line"
+        assert report.waiting[0].date == iso(inside), "it: one waiting line"
+    finally:
+        conn.close()
+
+    # describe: a reorder was written before the span and is still on the latest snapshot
+    conn, saved = open_board(board([alpha, beta, divider()]))
+    try:
+        monkeypatch.setattr(snap, "local_now", at(before))
+        lv.take_snapshot(conn, "snapshot")
+        saved = lv.upsert_model_row(conn, board([beta, alpha, divider()]), saved.revision)
+        lv.take_snapshot(conn, "snapshot")
+        monkeypatch.setattr(snap, "local_now", at(inside))
+        lv.take_snapshot(conn, "snapshot")
+        report = lv.capacity_report(conn, span, span)
+        assert report.order == [], "it: it is absent"
+    finally:
+        conn.close()
+
+    # describe: an operator is on a track
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada", "track_a"), operator("Bea")]
+    state["tracks"] = [track("track_a", "Platform", held=feature(
+        "feat", "Billing", units=14, completedUnits=7, issueKey="FR-9", color="#112233",
+    ))]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", sunday, 7, 0)
+        report = lv.capacity_report(conn, sunday, sunday)
+        ada = next(item for item in report.tracks if item.operatorName == "Ada")
+        assert ada.issueKey == "FR-9", "it: the row names that feature and the schedule's finish date"
+        assert ada.name == "Billing", "it: the row names that feature and the schedule's finish date"
+        assert ada.finishOn == iso(date.today() + timedelta(days=7)), "it: the row names that feature and the schedule's finish date"
+
+        # describe: an operator has no track
+        bea = next(item for item in report.tracks if item.operatorName == "Bea")
+        assert bea.issueKey == "", "it: the feature and the date are blank"
+        assert bea.name == "", "it: the feature and the date are blank"
+        assert bea.finishOn == "", "it: the feature and the date are blank"
+    finally:
+        conn.close()
+
+    config = get_config()
+    previous_login = config.login_enabled
+    config.login_enabled = True
+    grants = set()
+
+    async def verify(request, bundle_id, feature):
+        if feature not in grants:
+            raise HTTPException(status_code=403, detail="refused")
+        return User(
+            id=2,
+            system=0,
+            fullName="Pat",
+            email="pat@example.com",
+            verified=True,
+            enabled=True,
+        )
+
+    monkeypatch.setattr("lib.server.verify_user", verify)
+    fresh_database()
+    grants.add("report.r")
+    try:
+        # describe: from is after to
+        assert status_of(
+            lv.get_report,
+            request=http_request("from=2026-01-04&to=2025-12-28"),
+        ) == 400, "it: 400"
+
+        # describe: the week is after the previous complete week
+        current = week_sunday(date.today())
+        assert status_of(
+            lv.get_report,
+            request=http_request("from=" + iso(current) + "&to=" + iso(current)),
+        ) == 400, "it: 400"
+
+        # describe: the week is before 28 December 2025
+        assert status_of(
+            lv.get_report,
+            request=http_request("from=2025-12-21&to=2025-12-21"),
+        ) == 400, "it: 400"
+
+        # describe: from and to are missing
+        assert status_of(lv.get_report) == 400, "it: 400"
+
+        # describe: the caller is an Employee
+        allowed = asyncio.run(lv.get_report(
+            request=http_request("from=" + iso(sunday) + "&to=" + iso(sunday)),
+        ))
+        assert allowed.weekCount == 1, "it: GET /report is allowed"
+        forecast = asyncio.run(lv.get_rate(request=http_request()))
+        assert forecast.rates.operators is not None, "it: GET /rate returns the eight-week rate"
+
+        # describe: the caller has no role
+        grants.clear()
+        assert status_of(
+            lv.get_report,
+            request=http_request("from=" + iso(sunday) + "&to=" + iso(sunday)),
+        ) == 403, "it: GET /report is refused"
+    finally:
+        config.login_enabled = previous_login
 
 
 def jira_stamp(day):
@@ -605,7 +915,7 @@ def epic_done(key, day, assignee=None, summary=None, kind="Epic", status="Done",
     }
 
 
-def http_request():
+def http_request(query=""):
     return Request({
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -614,16 +924,16 @@ def http_request():
         "scheme": "http",
         "path": "/",
         "raw_path": b"/",
-        "query_string": b"",
+        "query_string": query.encode(),
         "headers": [],
         "client": ("127.0.0.1", 50000),
         "server": ("testserver", 80),
     })
 
 
-def status_of(handler, **kwargs):
+def status_of(handler, request=None, **kwargs):
     try:
-        asyncio.run(handler(request=http_request(), **kwargs))
+        asyncio.run(handler(request=request or http_request(), **kwargs))
     except HTTPException as exc:
         return exc.status_code
     return 200
@@ -660,7 +970,7 @@ def test_access(monkeypatch):
         assert status_of(lv.put_model, body=body) == 403, "it: PUT /model is refused"
         assert status_of(lv.get_model) == 200, "it: GET /model is allowed"
         assert status_of(lv.get_schedule) == 200, "it: GET /schedule returns the forecast"
-        assert status_of(lv.get_report) == 200, "it: GET /report returns the report"
+        assert status_of(lv.get_rate) == 200, "it: GET /rate returns the eight-week rate"
 
         grants.update(["board.w", "board.r", "checkpoint.w"])
         # describe: caller is an Admin

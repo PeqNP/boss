@@ -23,9 +23,11 @@ from .time import *
 from .board import *
 from .rate import *
 from .pillar import *
+from .schedule import build_schedule, feature_is_open
 
 
 HISTORY_START = date(2025, 12, 28)
+ORDER_KINDS = ("entered", "sequence", "units")
 
 def read_stored_weeks(conn: sqlite3.Connection, earliest: date) -> List[HistoryWeek]:
     """Weeks actually stored on or after `earliest`, oldest first."""
@@ -86,3 +88,232 @@ def build_report(conn: sqlite3.Connection) -> ReportResponse:
             finished=[],
         ),
     )
+
+def capacity_span(
+    from_text: str,
+    to_text: str,
+    today: date | None = None,
+) -> tuple[date, date]:
+    """The Sundays `from` and `to`, or 400 when the span is not allowed."""
+    start = parse_week_start_iso(from_text)
+    end = parse_week_start_iso(to_text)
+    if start > end:
+        raise HTTPException(status_code=400, detail="from is after to")
+    if start < HISTORY_START or end < HISTORY_START:
+        raise HTTPException(
+            status_code=400,
+            detail="That week is before 28 December 2025",
+        )
+    current = today or local_now().date()
+    latest = previous_complete_weeks(current, 1)[0]
+    if start > latest or end > latest:
+        raise HTTPException(
+            status_code=400,
+            detail="That week is not complete",
+        )
+    return start, end
+
+def capacity_report(
+    conn: sqlite3.Connection,
+    start: date,
+    end: date,
+) -> CapacityReport:
+    """Rates, pillars, and log lines for the Sundays `start` through `end`."""
+    sundays = _sundays(start, end)
+    order, waiting = _span_changes(conn, start, end)
+    return CapacityReport(
+        from_=start.isoformat(),
+        to=end.isoformat(),
+        weekCount=len(sundays),
+        rates=_period_rates(conn, sundays),
+        pillars=_completed_pillars(conn, sundays),
+        order=order,
+        waiting=waiting,
+        tracks=_current_work(conn),
+    )
+
+def _sundays(start: date, end: date) -> List[date]:
+    days: List[date] = []
+    cursor = start
+    while cursor <= end:
+        days.append(cursor)
+        cursor += timedelta(days=7)
+    return days
+
+def _period_rates(conn: sqlite3.Connection, sundays: List[date]) -> List[PeriodRate]:
+    ensure_operator_metrics_table(conn)
+    totals: Dict[str, Dict[str, int]] = {}
+    week_count = len(sundays)
+    for sunday in sundays:
+        year, number = week_identifier_for_date(sunday)
+        rows = get_operator_metric_rows(conn, year, number)
+        for name, row in rows.items():
+            units = int(row["units_week"] or 0)
+            unplanned = int(row["unplanned_work_week"] or 0)
+            bucket = totals.setdefault(name, {"planned": 0, "unplanned": 0})
+            bucket["planned"] += max(0, units - unplanned)
+            bucket["unplanned"] += unplanned
+    names = set(get_model_operator_names(conn))
+    names.update(totals)
+    rates: List[PeriodRate] = []
+    for name in sorted(names):
+        bucket = totals.get(name, {"planned": 0, "unplanned": 0})
+        planned = bucket["planned"]
+        unplanned = bucket["unplanned"]
+        planned_rate = round(planned / week_count, 2) if week_count else 0
+        unplanned_rate = round(unplanned / week_count, 2) if week_count else 0
+        rates.append(PeriodRate(
+            operatorName=name,
+            plannedTotal=planned,
+            plannedPerWeek=planned_rate,
+            unplannedTotal=unplanned,
+            unplannedPerWeek=unplanned_rate,
+            totalPerWeek=round(planned_rate + unplanned_rate, 2),
+            weeks=week_count,
+        ))
+    return rates
+
+def _completed_pillars(
+    conn: sqlite3.Connection,
+    sundays: List[date],
+) -> List[PillarCompleted]:
+    ensure_operator_metric_tasks_table(conn)
+    parents: Dict[str, str] = {}
+    for sunday in sundays:
+        year, number = week_identifier_for_date(sunday)
+        grouped = get_operator_metric_task_rows(conn, year, number)
+        for tasks in grouped.values():
+            for row in tasks:
+                key = str(row["issue_key"] or "").strip()
+                if key == "":
+                    continue
+                parent = str(row["parent_task"] or "").strip()
+                if key not in parents or parents[key] == "":
+                    parents[key] = parent
+    stored = pillars_by_issue(conn)
+    counts: Dict[str, int] = {name: 0 for name in PILLAR_NAMES}
+    for parent in parents.values():
+        for name in _pillar_names(parent, stored):
+            counts[name] = counts.get(name, 0) + 1
+    unique = len(parents)
+    order = list(PILLAR_NAMES) + sorted(
+        name for name in counts if name not in PILLAR_NAMES
+    )
+    completed: List[PillarCompleted] = []
+    for name in order:
+        count = counts[name]
+        share = 0.0 if unique == 0 else round(count * 100 / unique, 2)
+        completed.append(PillarCompleted(pillar=name, count=count, share=share))
+    return completed
+
+def _pillar_names(parent: str, stored: Dict[str, List[str]]) -> List[str]:
+    if parent == "":
+        return ["Unassigned"]
+    names = [str(item) for item in stored.get(parent, []) if str(item).strip() != ""]
+    if len(names) == 0:
+        return ["Unassigned"]
+    return names
+
+def _span_changes(
+    conn: sqlite3.Connection,
+    start: date,
+    end: date,
+) -> tuple[List[PeriodChange], List[PeriodChange]]:
+    version = get_db_version(conn)
+    version = migrate_to_1_0_0(conn, version)
+    migrate_to_1_1_0(conn, version)
+    last = end + timedelta(days=6)
+    order: List[PeriodChange] = []
+    waiting: List[PeriodChange] = []
+    copies: Dict[tuple, tuple] = {}
+    for row in priority_log_rows(conn):
+        kind = str(row["kind"] or "")
+        if kind == "rate":
+            continue
+        when = _line_date(row)
+        if not _within(when, start, last):
+            continue
+        change = _period_change(row, when)
+        if kind == "sequence":
+            key = (
+                str(row["feature_id"] or ""),
+                str(row["ahead_feature_id"] or ""),
+                str(row["began_on"] or ""),
+            )
+            kept = copies.get(key)
+            if kept is None or int(row["snapshot_id"]) >= kept[0]:
+                copies[key] = (int(row["snapshot_id"]), change)
+            continue
+        if kind in ORDER_KINDS:
+            order.append(change)
+        elif kind == "blockage":
+            waiting.append(change)
+    order.extend(item[1] for item in copies.values())
+    order.sort(key=lambda item: item.date, reverse=True)
+    waiting.sort(key=lambda item: item.date, reverse=True)
+    return order, waiting
+
+def _line_date(row) -> str:
+    kind = str(row["kind"] or "")
+    if kind in ("sequence", "blockage"):
+        return str(row["began_on"] or "")
+    return str(row["saved_at"] or "")[:10]
+
+def _within(day: str, start: date, end: date) -> bool:
+    try:
+        parsed = date.fromisoformat(day)
+    except ValueError:
+        return False
+    return start <= parsed <= end
+
+def _period_change(row, when: str) -> PeriodChange:
+    days = row["days"]
+    return PeriodChange(
+        date=when,
+        featureId=str(row["feature_id"] or ""),
+        issueKey=str(row["issue_key"] or ""),
+        name=str(row["name"] or ""),
+        color=str(row["color"] or ""),
+        note=str(row["note"] or ""),
+        days=None if days is None else int(days),
+        endedOn=str(row["ended_on"] or ""),
+    )
+
+def _current_work(conn: sqlite3.Connection) -> List[CurrentWork]:
+    state = read_board_state(conn)
+    schedule = build_schedule(conn)
+    finish_of: Dict[str, str] = {}
+    for track in schedule.tracks:
+        for bar in track.bars:
+            finish_of[bar.featureId] = bar.finishOn
+    tracks_by_id: Dict[str, Dict[str, Any]] = {}
+    for raw in state.get("tracks") or []:
+        if isinstance(raw, dict):
+            tracks_by_id[str(raw.get("id") or "")] = raw
+    rows: List[CurrentWork] = []
+    for raw in state.get("operators") or []:
+        if not isinstance(raw, dict):
+            continue
+        name = str(raw.get("name") or "").strip()
+        if name == "":
+            continue
+        held = None
+        track = tracks_by_id.get(str(raw.get("trackId") or ""))
+        if isinstance(track, dict) and feature_is_open(track.get("feature")):
+            held = track.get("feature")
+        if not isinstance(held, dict):
+            rows.append(CurrentWork(
+                operatorName=name,
+                issueKey="",
+                name="",
+                finishOn="",
+            ))
+            continue
+        feature_id = str(held.get("id") or "")
+        rows.append(CurrentWork(
+            operatorName=name,
+            issueKey=str(held.get("issueKey") or "").strip(),
+            name=str(held.get("name") or ""),
+            finishOn=finish_of.get(feature_id, ""),
+        ))
+    return rows

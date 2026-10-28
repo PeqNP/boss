@@ -370,9 +370,23 @@ async def get_schedule(boss_user: User, request: Request) -> ScheduleResponse:
         conn.close()
 
 
-@router.get("/report", response_model=ReportResponse)
+@router.get("/report", response_model=CapacityReport)
 @require_acl("report.r", roles=[Role.ADMIN, Role.EMPLOYEE])
-async def get_report(boss_user: User, request: Request) -> ReportResponse:
+async def get_report(boss_user: User, request: Request) -> CapacityReport:
+    start, end = capacity_span(
+        request.query_params.get("from", ""),
+        request.query_params.get("to", ""),
+    )
+    conn = get_model_db_connection()
+    try:
+        return capacity_report(conn, start, end)
+    finally:
+        conn.close()
+
+
+@router.get("/rate", response_model=ReportResponse)
+@require_acl("report.r", roles=[Role.ADMIN, Role.EMPLOYEE])
+async def get_rate(boss_user: User, request: Request) -> ReportResponse:
     conn = get_model_db_connection()
     try:
         return build_report(conn)

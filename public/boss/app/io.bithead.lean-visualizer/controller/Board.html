@@ -333,7 +333,8 @@
         releases = state.releases || [];
         weeklyNotes = state.weeklyNotes || {};
         boardConfig.jiraRootUrl = response.config && response.config.jiraRootUrl ? response.config.jiraRootUrl : "";
-        const report = await os.network.get(API + "/report");
+        // Eight-week forecast rate. The capacity report is GET /report?from=&to=.
+        const report = await os.network.get(API + "/rate");
         rateByName = {};
         for (const row of report.rates.operators) {
           rateByName[row.operatorName] = (row.plannedPerWeek || 0) + (row.unplannedPerWeek || 0);
