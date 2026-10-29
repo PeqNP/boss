@@ -516,37 +516,13 @@ ${lines}
       }
 
       /**
-       * Returns the tickets shown for one pillar.
+       * Returns the tickets counted on one pillar.
        *
        * @param {object} row
        * @returns {Array<object>}
        */
       function ticketsFor(row) {
-        // The report does not return tickets yet.
-        return standInTickets(row.pillar);
-      }
-
-      /**
-       * Returns one sample ticket, or one in each Unassigned group.
-       *
-       * @param {string} pillar
-       * @returns {Array<object>}
-       */
-      function standInTickets(pillar) {
-        if (pillar === "Unassigned") {
-          return [
-            { issueKey: "STUB-1", description: "Replace the lobby sign", operators: ["Ada Lane"], group: "SD Task" },
-            { issueKey: "STUB-2", description: "The door sticks when it opens", operators: ["Ada Lane", "Bea Moss"], group: "SD Bug" },
-            { issueKey: "STUB-3", description: "Ship the kiosk build", operators: ["Cal Nguyen"], group: "SO" },
-            { issueKey: "STUB-4", description: "A ticket whose type is not stored yet", operators: ["Dee Patel"], group: "Uncategorized" }
-          ];
-        }
-        return [{
-          issueKey: "STUB-1",
-          description: "Paint the lobby doors along the north corridor before the release window closes",
-          operators: ["Ada Lane"],
-          group: "SD Task"
-        }];
+        return Array.isArray(row.tickets) ? row.tickets : [];
       }
 
       /**

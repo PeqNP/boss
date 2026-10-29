@@ -462,7 +462,7 @@ def fetch_weekly_done_issues(
         {
             "jql": jql,
             "maxResults": "1000",
-            "fields": f"key,summary,status,parent,project,updated,fixVersions,{developers_field_id}",
+            "fields": f"key,summary,status,parent,project,updated,fixVersions,issuetype,{developers_field_id}",
         }
     )
     url = f"{root_url}/rest/api/3/search/jql?{query}"

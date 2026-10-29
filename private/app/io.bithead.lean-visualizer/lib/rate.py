@@ -95,9 +95,12 @@ def record_operator_week(
             planned = issue.get("planned")
             if planned is None:
                 planned = parent != ""
+            raw_type = issue.get("issueType")
+            issue_type = str(raw_type).strip() if raw_type is not None else ""
             tasks.append(OperatorMetricTask(
                 issueKey=str(issue.get("issueKey") or "").strip(),
                 description=issue.get("description"),
+                issueType=issue_type or None,
                 parentTask=parent,
                 planned=bool(planned),
                 releaseVersion=str(issue.get("releaseVersion") or ""),

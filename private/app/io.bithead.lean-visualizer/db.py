@@ -583,6 +583,7 @@ def get_operator_metric_task_rows(
         SELECT operator_name,
                issue_key,
                issue_description,
+               issue_type,
                parent_task,
                planned,
                release_version
@@ -672,12 +673,13 @@ def upsert_operator_metric_task_rows(
                     week_end,
                     issue_key,
                     issue_description,
+                    issue_type,
                     parent_task,
                     planned,
                     release_version,
                     synced_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     operator_name,
@@ -687,6 +689,7 @@ def upsert_operator_metric_task_rows(
                     week_end,
                     task.issueKey,
                     task.description,
+                    task.issueType,
                     task.parentTask,
                     1 if task.planned else 0,
                     task.releaseVersion,
@@ -846,12 +849,13 @@ def replace_operator_metric_tasks(
                 week_end,
                 issue_key,
                 issue_description,
+                issue_type,
                 parent_task,
                 planned,
                 release_version,
                 synced_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 operator_name,
@@ -861,6 +865,7 @@ def replace_operator_metric_tasks(
                 week_end,
                 task.issueKey,
                 task.description,
+                task.issueType,
                 task.parentTask,
                 1 if task.planned else 0,
                 task.releaseVersion,

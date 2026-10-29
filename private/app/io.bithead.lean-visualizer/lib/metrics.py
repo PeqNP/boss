@@ -117,6 +117,16 @@ def build_metrics_window(
         weeks=weeks,
     )
 
+def issue_type_name(fields: Dict[str, Any]) -> str | None:
+    """The Jira issue type name."""
+    raw = fields.get("issuetype")
+    if not isinstance(raw, dict):
+        return None
+    name = str(raw.get("name") or "").strip()
+    if name == "":
+        return None
+    return name
+
 def count_metrics_for_issue(
     issue: Dict[str, Any],
     developers_field_key: str,
@@ -154,6 +164,7 @@ def count_metrics_for_issue(
             task_rows_by_operator[person_name][issue_key] = OperatorMetricTask(
                 issueKey=issue_key,
                 description=issue_description,
+                issueType=issue_type_name(fields),
                 parentTask=parent_task_label(fields),
                 planned=not is_unplanned,
                 releaseVersion=fix_version_names,
@@ -327,10 +338,13 @@ def metrics_tasks_response(
         tasks: List[OperatorMetricTask] = []
         rows = task_rows_by_operator.get(operator_name, [])
         for row in rows:
+            stored_type = row["issue_type"]
+            issue_type = str(stored_type).strip() if stored_type is not None else ""
             tasks.append(
                 OperatorMetricTask(
                     issueKey=str(row["issue_key"]),
                     description=str(row["issue_description"]) if row["issue_description"] is not None else None,
+                    issueType=issue_type or None,
                     parentTask=str(row["parent_task"]) if row["parent_task"] is not None else None,
                     planned=bool(int(row["planned"])),
                 )

@@ -9,7 +9,7 @@ import sqlite3
 import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Dict, List
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request as UrlRequest, urlopen
@@ -202,29 +202,70 @@ def _period_rates(conn: sqlite3.Connection, sundays: List[date]) -> List[PeriodR
         ))
     return rates
 
+def _ticket_group(issue_key: str, issue_type: str) -> str:
+    """SD Task, SD Bug, SO, or Uncategorized for one finished issue."""
+    prefix = issue_key.split("-", 1)[0].upper()
+    kind = issue_type.strip().lower()
+    if prefix == "SD" and kind == "task":
+        return "SD Task"
+    if prefix == "SD" and kind == "bug":
+        return "SD Bug"
+    if prefix == "SO" and kind in ("task", "bug"):
+        return "SO"
+    return "Uncategorized"
+
 def _completed_pillars(
     conn: sqlite3.Connection,
     sundays: List[date],
 ) -> List[PillarCompleted]:
+    """One ticket per finished issue, on each pillar that issue counted in."""
     ensure_operator_metric_tasks_table(conn)
-    parents: Dict[str, str] = {}
+    issues: Dict[str, Dict[str, object]] = {}
     for sunday in sundays:
         year, number = week_identifier_for_date(sunday)
         grouped = get_operator_metric_task_rows(conn, year, number)
-        for tasks in grouped.values():
+        for operator, tasks in grouped.items():
             for row in tasks:
                 key = str(row["issue_key"] or "").strip()
                 if key == "":
                     continue
+                item = issues.get(key)
+                if item is None:
+                    item = {
+                        "parent": "",
+                        "description": "",
+                        "issue_type": "",
+                        "operators": [],
+                    }
+                    issues[key] = item
                 parent = str(row["parent_task"] or "").strip()
-                if key not in parents or parents[key] == "":
-                    parents[key] = parent
+                if item["parent"] == "" and parent != "":
+                    item["parent"] = parent
+                description = str(row["issue_description"] or "").strip()
+                if item["description"] == "" and description != "":
+                    item["description"] = description
+                kind = str(row["issue_type"] or "").strip()
+                if item["issue_type"] == "" and kind != "":
+                    item["issue_type"] = kind
+                name = str(operator or "").strip()
+                operators = item["operators"]
+                if name != "" and name not in operators:
+                    operators.append(name)
     stored = pillars_by_issue(conn)
     counts: Dict[str, int] = {name: 0 for name in PILLAR_NAMES}
-    for parent in parents.values():
-        for name in _pillar_names(parent, stored):
+    listed: Dict[str, List[PillarTicket]] = {name: [] for name in PILLAR_NAMES}
+    for key, item in issues.items():
+        operators = item["operators"]
+        ticket = PillarTicket(
+            issueKey=key,
+            description=str(item["description"]),
+            operators=sorted(str(name) for name in operators),
+            group=_ticket_group(key, str(item["issue_type"])),
+        )
+        for name in _pillar_names(str(item["parent"]), stored):
             counts[name] = counts.get(name, 0) + 1
-    unique = len(parents)
+            listed.setdefault(name, []).append(ticket)
+    unique = len(issues)
     order = list(PILLAR_NAMES) + sorted(
         name for name in counts if name not in PILLAR_NAMES
     )
@@ -232,7 +273,12 @@ def _completed_pillars(
     for name in order:
         count = counts[name]
         share = 0.0 if unique == 0 else round(count * 100 / unique, 2)
-        completed.append(PillarCompleted(pillar=name, count=count, share=share))
+        completed.append(PillarCompleted(
+            pillar=name,
+            count=count,
+            share=share,
+            tickets=listed.get(name, []),
+        ))
     return completed
 
 def _pillar_names(parent: str, stored: Dict[str, List[str]]) -> List[str]:

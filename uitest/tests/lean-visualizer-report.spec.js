@@ -10,7 +10,10 @@
  * the track names the feature sitting on it, and the two change tables
  * each receive a row. Export downloads an HTML file titled Capacity
  * report that names the selected week. The file charts work units by
- * operator and in total. Counts, percents, and which
+ * operator and in total. A pillar opens a list titled with that pillar,
+ * columns Key, Description, and Operator. Unassigned opens four
+ * fieldsets, and the file contains those four labels. Counts, percents,
+ * and which
  * log line falls in the span stay in the private suite. Recent weeks
  * already hold snapshot lines, so the empty sentence is not required.
  *
@@ -268,6 +271,26 @@ test.describe("the capacity report @window", () => {
     const totalChart = html.split("<h2>Work units in total</h2>")[1].split("<h2>Finished work by pillar</h2>")[0];
     expect(operatorChart).toContain("<circle");
     expect(totalChart).toContain("<circle");
+    expect(html).toContain("<legend>SD Task</legend>");
+    expect(html).toContain("<legend>SD Bug</legend>");
+    expect(html).toContain("<legend>SO</legend>");
+    expect(html).toContain("<legend>Uncategorized</legend>");
+
+    await report.locator("button.pillar-row", { hasText: "Growth / Acquisition" }).click();
+    const growth = windowByTitle(page, "Growth / Acquisition");
+    await expect(growth).toBeVisible();
+    await expect(growth.locator("th")).toHaveText(["Key", "Description", "Operator"]);
+    await expect(growth.locator("fieldset")).toHaveCount(0);
+    await growth.locator("button", { hasText: "Close" }).click();
+    await expect(growth).toBeHidden();
+
+    await report.locator("button.pillar-row", { hasText: "Unassigned" }).click();
+    const unassigned = windowByTitle(page, "Unassigned");
+    await expect(unassigned.locator("legend")).toHaveText([
+      "SD Task", "SD Bug", "SO", "Uncategorized"
+    ]);
+    await unassigned.locator("button", { hasText: "Close" }).click();
+    await expect(unassigned).toBeHidden();
 
     const earlier = addDays(sunday, -7);
     await selectPopupOption(report, "from", weekLabel(earlier));

@@ -284,6 +284,7 @@ class MetricsWindowResponse(BaseModel):
 class OperatorMetricTask(BaseModel):
     issueKey: str
     description: str | None = None
+    issueType: str | None = None
     parentTask: str | None = None
     planned: bool
     releaseVersion: str = ""

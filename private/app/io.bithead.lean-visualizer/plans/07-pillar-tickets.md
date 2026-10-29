@@ -1,6 +1,6 @@
 # 07 — Tickets behind a pillar
 
-Status: Stage 2 is built. Stage 3 is next.
+Status: done. Stage 8 is built.
 
 Tapping a finished-work pillar lists the tickets that pillar counted. [04-capacity-report.md](04-capacity-report.md) stays the contract of the on-screen report. [05-export-report.md](05-export-report.md) stays the contract of the file. [06-export-weekly-graph.md](06-export-weekly-graph.md) stays its own plan. `description.md` changes when this feature ships.
 

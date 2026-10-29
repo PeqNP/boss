@@ -66,12 +66,17 @@ def previous_complete_sunday():
     return week_sunday(date.today()) - timedelta(days=7)
 
 
-def finished_issue(key, parent=""):
-    return {
+def finished_issue(key, parent="", issue_type=None, description=None):
+    issue = {
         "issueKey": key,
         "parentTask": parent,
         "planned": parent != "",
     }
+    if description is not None:
+        issue["description"] = description
+    if issue_type is not None:
+        issue["issueType"] = issue_type
+    return issue
 
 
 def operator(name, track_id=""):
@@ -724,6 +729,136 @@ def test_report(monkeypatch):
         assert named_pillar(report, "Growth / Acquisition").count == 0, "it: the issue is Unassigned"
     finally:
         conn.close()
+
+    # describe: a pillar lists the tickets it counted
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", sunday, 1, 0, issues=[
+            finished_issue("BDG-1", "FR-9", issue_type="Task", description="Paint the door"),
+        ])
+        lv.store_pillars(conn, [{"issueKey": "FR-9", "pillars": ["Growth / Acquisition"]}])
+        report = lv.capacity_report(conn, sunday, sunday)
+        growth = named_pillar(report, "Growth / Acquisition")
+        assert [ticket.issueKey for ticket in growth.tickets] == ["BDG-1"], "it: one finished issue under a pillar is one ticket on that pillar"
+        assert growth.tickets[0].description == "Paint the door", "it: one finished issue under a pillar is one ticket on that pillar"
+        assert growth.tickets[0].operators == ["Ada"], "it: one finished issue under a pillar is one ticket on that pillar"
+        assert named_pillar(report, "Unassigned").tickets == [], "it: one finished issue under a pillar is one ticket on that pillar"
+    finally:
+        conn.close()
+
+    # describe: the same issue credited to two operators
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada"), operator("Bea")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", sunday, 1, 0, issues=[
+            finished_issue("BDG-1", "FR-9", description="Paint the door"),
+        ])
+        lv.record_operator_week(conn, "Bea", sunday, 1, 0, issues=[
+            finished_issue("BDG-1", "FR-9", description="Paint the door"),
+        ])
+        lv.store_pillars(conn, [{"issueKey": "FR-9", "pillars": ["Growth / Acquisition"]}])
+        report = lv.capacity_report(conn, sunday, sunday)
+        growth = named_pillar(report, "Growth / Acquisition")
+        assert len(growth.tickets) == 1, "it: the same issue credited to two operators is one ticket, and both names are on it"
+        assert growth.tickets[0].operators == ["Ada", "Bea"], "it: the same issue credited to two operators is one ticket, and both names are on it"
+    finally:
+        conn.close()
+
+    # describe: an issue with two pillars
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", sunday, 1, 0, issues=[
+            finished_issue("BDG-1", "FR-1"),
+        ])
+        lv.store_pillars(conn, [{"issueKey": "FR-1", "pillars": [
+            "Growth / Acquisition",
+            "New Features / Retention",
+        ]}])
+        report = lv.capacity_report(conn, sunday, sunday)
+        assert [ticket.issueKey for ticket in named_pillar(report, "Growth / Acquisition").tickets] == ["BDG-1"], "it: an issue with two pillars is listed under each"
+        assert [ticket.issueKey for ticket in named_pillar(report, "New Features / Retention").tickets] == ["BDG-1"], "it: an issue with two pillars is listed under each"
+    finally:
+        conn.close()
+
+    # describe: a pillar's tickets and its count
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", sunday, 2, 0, issues=[
+            finished_issue("BDG-1", "FR-9"),
+            finished_issue("BDG-2", "FR-9"),
+        ])
+        lv.store_pillars(conn, [{"issueKey": "FR-9", "pillars": ["Growth / Acquisition"]}])
+        report = lv.capacity_report(conn, sunday, sunday)
+        for item in report.pillars:
+            assert len(item.tickets) == item.count, "it: the number of tickets equals that pillar's count"
+        assert named_pillar(report, "Growth / Acquisition").count == 2, "it: the number of tickets equals that pillar's count"
+    finally:
+        conn.close()
+
+    # describe: Unassigned is split by project and issue type
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", sunday, 8, 8, issues=[
+            finished_issue("SD-1", issue_type="Task"),
+            finished_issue("SD-2", issue_type="bug"),
+            finished_issue("SO-1", issue_type="Task"),
+            finished_issue("SO-2", issue_type="BUG"),
+            finished_issue("SD-3", issue_type="Story"),
+            finished_issue("SO-3", issue_type="story"),
+            finished_issue("SD-4"),
+            finished_issue("BDG-4"),
+        ])
+        report = lv.capacity_report(conn, sunday, sunday)
+        unassigned = named_pillar(report, "Unassigned")
+
+        def keys(group):
+            return sorted(ticket.issueKey for ticket in unassigned.tickets if ticket.group == group)
+
+        assert keys("SD Task") == ["SD-1"], "it: an SD Task is group SD Task"
+        assert keys("SD Bug") == ["SD-2"], "it: an SD Bug is group SD Bug"
+        assert keys("SO") == ["SO-1", "SO-2"], "it: an SO Task and an SO Bug are group SO"
+        assert keys("Uncategorized") == ["BDG-4", "SD-3", "SD-4", "SO-3"], "it: an SD Story, an SO Story, and a ticket with no stored issue type are group Uncategorized"
+    finally:
+        conn.close()
+
+    # describe: a finished issue carries its Jira type
+    stored_tasks = {}
+    lv.count_metrics_for_issue(
+        {
+            "key": "SD-9",
+            "fields": {
+                "summary": "The door sticks",
+                "issuetype": {"name": "Bug"},
+                "parent": {"key": "FR-1"},
+                "developers": [{"displayName": "Ada"}],
+            },
+        },
+        "developers",
+        {"Ada": {"units_week": 0, "unplanned_work_week": 0}},
+        {"Ada": stored_tasks},
+    )
+    assert stored_tasks["SD-9"].issueType == "Bug", "it: the stored value is the type name"
+
+    # describe: the weekly query asks for the issue type
+    jira = sys.modules[lv.fetch_weekly_done_issues.__module__]
+    seen = {}
+
+    def capture(url, headers):
+        seen["url"] = url
+        return {"issues": []}
+
+    monkeypatch.setattr(jira, "fetch_json", capture)
+    lv.fetch_weekly_done_issues("https://jira.example", {}, "project = SD", "customfield_1")
+    assert "issuetype" in unquote_plus(seen["url"]), "it: the field requested from Jira includes issuetype"
 
     # describe: the span has no finished issues
     state = lv.default_visualizer_state()
