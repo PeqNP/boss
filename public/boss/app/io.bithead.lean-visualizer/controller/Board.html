@@ -238,6 +238,19 @@
       }
       this.openSchedule = openSchedule;
 
+      async function openSyncTaskYear() {
+        const win = await $(app.controller).loadController("SyncTaskYear");
+        win.ui.show(function(ctrl) {
+          ctrl.delegate = {
+            didSyncTaskYear: async function() {
+              await loadWeek();
+              render();
+            }
+          };
+        });
+      }
+      this.openSyncTaskYear = openSyncTaskYear;
+
       function wireActions() {
         const select = view.ui.select("actions");
         select.onchange = function() {
@@ -268,6 +281,7 @@
         // The File menu has already been lifted into the OS bar.
         const file = view.ui.menu("file-menu");
         file.removeOption("sync-features");
+        file.removeOption("sync-task-year");
         file.removeOption("releases");
         file.removeOption("snapshot");
         view.ui.select("actions").ui.addNewOptions([
@@ -1175,6 +1189,7 @@
       <select name="file-menu">
         <option>File</option>
         <option value="sync-features" onclick="$(this.controller).syncFeatures();">Sync Feature Requests</option>
+        <option value="sync-task-year" onclick="$(this.controller).openSyncTaskYear();">Sync Task Metrics</option>
         <option value="finished-work" onclick="$(this.controller).openFinishedWork();">Finished work</option>
         <option value="released-work" onclick="$(this.controller).openReleasedWork();">Released work</option>
         <option value="releases" onclick="$(this.controller).openReleases();">Releases</option>

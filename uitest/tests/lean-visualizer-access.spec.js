@@ -78,6 +78,7 @@ test.describe("who opens what @window", () => {
 
     await expect(menuLabels(page, "file-menu")).resolves.toEqual([
       "Sync Feature Requests",
+      "Sync Task Metrics",
       "Finished work",
       "Released work",
       "Releases",

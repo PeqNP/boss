@@ -5,7 +5,9 @@
  *
  * Releases and Released work take their lists from the board. Tasks shows
  * the week the board asked for. Finished work offers a year of 2026 or
- * later. A note and a virtual feature are written through the board and
+ * later. Sync Task Metrics lists the years from 2025 and posts one sync
+ * for each Sunday of the chosen year. That request is answered here.
+ * A note and a virtual feature are written through the board and
  * are still there after it is opened again.
  *
  * Released work waits until a release is chosen. Choosing one shows the
@@ -207,4 +209,61 @@ test.describe("windows the board opens @window", () => {
     const restored = await openBoard(page);
     await expect(restored.locator("table[name='backlog']")).toContainText("Nightly queue");
   });
+
+  test("sync task metrics for a year", async ({ page }) => {
+    const board = await openBoard(page);
+    await clickMenuItem(page, "file-menu", "Sync Task Metrics");
+    const modal = windowByTitle(page, "Sync Task Metrics");
+    const now = new Date().getFullYear();
+    const years = ["Year"];
+    for (let value = now; value >= 2025; value -= 1) {
+      years.push(String(value));
+    }
+    await expect(modal.locator("select[name='year'] option")).toHaveText(years);
+    await expect(modal.locator("select[name='year']")).toHaveValue(String(now));
+
+    const starts = [];
+    await page.route("**/sync-task-metrics**", async (route) => {
+      const url = new URL(route.request().url());
+      starts.push(url.searchParams.get("week_start"));
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: "{}"
+      });
+    });
+    try {
+      await selectPopupOption(modal, "year", "2025");
+      await modal.getByRole("button", { name: "Sync" }).click();
+      await expect(modal.locator("span[name='status']")).toHaveText("Synced 2025.");
+      expect(starts[0]).toBe("2025-01-05");
+      expect(starts[starts.length - 1]).toBe("2025-12-28");
+      expect(starts).toHaveLength(52);
+      for (let index = 1; index < starts.length; index += 1) {
+        expect(starts[index]).toBe(sevenDaysAfter(starts[index - 1]));
+      }
+      await expect(modal.locator(".ui-progress-bar .title")).toHaveText("Week 52: 12/28/2025");
+    }
+    finally {
+      await page.unroute("**/sync-task-metrics**");
+    }
+    await modal.getByRole("button", { name: "Close" }).click();
+    await expect(modal).toBeHidden();
+    await expect(board).toBeVisible();
+  });
 });
+
+/**
+ * Returns the Sunday seven days after an ISO date.
+ *
+ * @param {string} iso
+ * @returns {string}
+ */
+function sevenDaysAfter(iso) {
+  const [year, month, day] = iso.split("-").map(Number);
+  const value = new Date(year, month - 1, day);
+  value.setDate(value.getDate() + 7);
+  const nextMonth = String(value.getMonth() + 1).padStart(2, "0");
+  const nextDay = String(value.getDate()).padStart(2, "0");
+  return `${value.getFullYear()}-${nextMonth}-${nextDay}`;
+}

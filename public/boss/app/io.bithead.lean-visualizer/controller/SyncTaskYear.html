@@ -1,0 +1,263 @@
+<div class="ui-modal">
+  <script type="text/javascript">
+    function $(this.id)(view) {
+
+      const API = "/api/io.bithead.lean-visualizer";
+
+      let year = "";
+      let running = false;
+      let closed = false;
+
+      let delegate = protocol(
+        "SyncTaskYearDelegate", this, "delegate",
+        [
+          /**
+           * Reports that at least one week was stored.
+           */
+          "didSyncTaskYear"
+        ]
+      );
+
+      /**
+       * Closes the modal.
+       *
+       * A sync in progress stops before its next week.
+       */
+      function close() {
+        closed = true;
+        view.ui.close();
+      }
+      this.close = close;
+
+      /**
+       * Posts one sync for each Sunday of the selected year.
+       *
+       * The progress title names the week in flight. A failed week stops the
+       * run. Closing the modal stops it before the next week.
+       */
+      async function sync() {
+        if (running) {
+          return;
+        }
+        const selected = view.ui.select("year").ui.selectedValue();
+        if (isEmpty(selected)) {
+          return;
+        }
+        const yearNumber = parseInt(selected, 10);
+        if (!isNumeric(yearNumber)) {
+          return;
+        }
+        year = selected;
+        const sundays = sundaysForYear(yearNumber);
+        if (isEmpty(sundays)) {
+          view.ui.span("status").textContent = "There is no week to sync yet.";
+          return;
+        }
+        running = true;
+        const menu = view.ui.select("year").ui;
+        menu.disable();
+        view.ui.button("sync").disabled = true;
+        view.ui.span("status").textContent = "";
+        let written = 0;
+        try {
+          for (let index = 0; index < sundays.length; index += 1) {
+            if (closed) {
+              break;
+            }
+            const sunday = sundays[index];
+            showWeek(sunday, written, sundays.length);
+            let failed = false;
+            try {
+              await os.network.post(`${API}/sync-task-metrics?week_start=${isoDate(sunday)}`);
+            }
+            catch (error) {
+              failed = true;
+              if (!closed) {
+                await os.ui.showError(error);
+              }
+            }
+            if (failed) {
+              break;
+            }
+            written += 1;
+            if (closed) {
+              break;
+            }
+            showWeek(sunday, written, sundays.length);
+          }
+        }
+        finally {
+          running = false;
+          if (!closed) {
+            menu.enable();
+            view.ui.button("sync").disabled = false;
+            if (written === sundays.length) {
+              view.ui.span("status").textContent = `Synced ${year}.`;
+            }
+          }
+        }
+        if (written > 0) {
+          await delegate.didSyncTaskYear();
+        }
+      }
+      this.sync = sync;
+
+      function viewDidLoad() {
+        const now = new Date().getFullYear();
+        const years = [];
+        for (let value = now; value >= 2025; value -= 1) {
+          years.push({ id: String(value), name: String(value) });
+        }
+        const select = view.ui.select("year");
+        const menu = select.ui;
+        menu.addNewOptions(years);
+        year = String(now);
+        menu.selectValue(year);
+        select.onchange = onYear;
+      }
+      this.viewDidLoad = viewDidLoad;
+
+      function viewWillUnload() {
+        closed = true;
+      }
+      this.viewWillUnload = viewWillUnload;
+
+      this.didHitEnter = close;
+
+      // Private API
+
+      function onYear() {
+        if (running) {
+          return;
+        }
+        const value = view.ui.select("year").ui.selectedValue();
+        if (isEmpty(value) || value === year) {
+          return;
+        }
+        year = value;
+        view.querySelector(".ui-progress-bar .title").textContent = "";
+        progress().setProgress(0, "");
+        view.ui.span("status").textContent = "";
+      }
+
+      /**
+       * Returns the progress bar.
+       *
+       * @returns {UIProgressBar}
+       */
+      function progress() {
+        return view.querySelector(".ui-progress-bar").ui;
+      }
+
+      /**
+       * Shows one week on the progress bar.
+       *
+       * @param {Date} sunday
+       * @param {number} finished - Weeks already stored in this run
+       * @param {number} total
+       */
+      function showWeek(sunday, finished, total) {
+        view.querySelector(".ui-progress-bar .title").textContent = weekChoiceName(sunday);
+        const amount = Math.round(finished * 100 / total);
+        progress().setProgress(amount, "");
+      }
+
+      /**
+       * Returns the Sundays from week 1 through the last week of one year.
+       *
+       * Week 1 is the first Sunday of January. A past year ends on its last
+       * Sunday. The current year ends on the Sunday of the week that contains
+       * today, and that Sunday is included.
+       *
+       * @param {number} yearNumber
+       * @returns {Date[]}
+       */
+      function sundaysForYear(yearNumber) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const january = new Date(yearNumber, 0, 1);
+        const first = new Date(january);
+        if (january.getDay() !== 0) {
+          first.setDate(1 + (7 - january.getDay()));
+        }
+        const last = new Date(today);
+        if (yearNumber === today.getFullYear()) {
+          last.setDate(today.getDate() - today.getDay());
+        }
+        else {
+          last.setFullYear(yearNumber, 11, 31);
+          last.setDate(31 - last.getDay());
+        }
+        if (first > last) {
+          return [];
+        }
+        const sundays = [];
+        const cursor = new Date(first);
+        while (cursor <= last) {
+          sundays.push(new Date(cursor));
+          cursor.setDate(cursor.getDate() + 7);
+        }
+        return sundays;
+      }
+
+      /**
+       * Returns a date as `YYYY-MM-DD`.
+       *
+       * @param {Date} value
+       * @returns {string}
+       */
+      function isoDate(value) {
+        const month = String(value.getMonth() + 1).padStart(2, "0");
+        const day = String(value.getDate()).padStart(2, "0");
+        return `${value.getFullYear()}-${month}-${day}`;
+      }
+
+      /**
+       * Returns the Sunday week number.
+       *
+       * @param {Date} sunday
+       * @returns {number}
+       */
+      function weekNumber(sunday) {
+        const yearStart = new Date(sunday.getFullYear(), 0, 1);
+        const yday = Math.round((sunday - yearStart) / 86400000);
+        return Math.floor((yday + 7 - sunday.getDay()) / 7);
+      }
+
+      /**
+       * Returns the week number and that Sunday.
+       *
+       * @param {Date} sunday
+       * @returns {string}
+       */
+      function weekChoiceName(sunday) {
+        const month = String(sunday.getMonth() + 1).padStart(2, "0");
+        const day = String(sunday.getDate()).padStart(2, "0");
+        return `Week ${weekNumber(sunday)}: ${month}/${day}/${sunday.getFullYear()}`;
+      }
+    }
+  </script>
+
+  <div class="title">Sync Task Metrics</div>
+  <div class="container vbox gap-10" style="width: 360px;">
+    <div class="hbox gap-10">
+      <div class="ui-popup-menu intrinsic">
+        <label for="year">Year</label>
+        <select name="year">
+          <option>Year</option>
+        </select>
+      </div>
+      <button name="sync" class="primary" onclick="$(this.controller).sync();">Sync</button>
+    </div>
+    <div class="ui-progress-bar" style="width: 100%;">
+      <div class="title"></div>
+      <div class="ui-progress-container">
+        <div class="ui-progress"></div>
+      </div>
+    </div>
+    <span name="status"></span>
+    <div class="controls">
+      <button class="default" onclick="$(this.controller).close();">Close</button>
+    </div>
+  </div>
+</div>
