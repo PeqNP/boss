@@ -11,7 +11,9 @@ is finished.
 [05-export-report.md](../../../../private/app/io.bithead.lean-visualizer/plans/05-export-report.md)
 is finished. Export downloads the capacity report on screen as one HTML file. Nothing is stored, and there is no new route.
 [06-export-weekly-graph.md](../../../../private/app/io.bithead.lean-visualizer/plans/06-export-weekly-graph.md)
-is specified and awaiting confirmation. Stage 1 is next: the exported file draws a Task Metrics chart for every Sunday in the selected span, by operator and in total. Do not start Stage 1 until the plan is confirmed. `PillarOpen` stays apart from
+is finished. The exported file charts finished work units for every Sunday in the selected span, by operator and in total. Nothing is stored, and there is no new route.
+[07-pillar-tickets.md](../../../../private/app/io.bithead.lean-visualizer/plans/07-pillar-tickets.md)
+is in progress. Stage 1 is built: a finished-work pillar opens `PillarTickets` on a stand-in list, and the export expands the same list. Stage 2 is built: migration `1.2.0` adds nullable `issue_type` on `visualizer_operator_metric_tasks`, and `PillarCompleted.tickets` is a list of `PillarTicket`. The list stays empty, and the modal keeps the stand-in, until the report fills it. Stage 3 is next. Do not delete the database to add the column. Unassigned is four tables: SD Task, SD Bug, SO, and Uncategorized. Weeks already stored gain the issue type when that week is synced again. `PillarOpen` stays apart from
 `PillarCompleted`, `ScheduleBar` from `CurrentWork`, and `RateOperator`
 from `PeriodRate`. The span rules stay in `lib/report.py`
 and the statements stay in `db.py`. The report window calls

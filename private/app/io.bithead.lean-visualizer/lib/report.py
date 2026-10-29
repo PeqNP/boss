@@ -126,6 +126,7 @@ def capacity_report(
         to=end.isoformat(),
         weekCount=len(sundays),
         rates=_period_rates(conn, sundays),
+        weeks=_period_weeks(conn, sundays),
         pillars=_completed_pillars(conn, sundays),
         order=order,
         waiting=waiting,
@@ -139,6 +140,34 @@ def _sundays(start: date, end: date) -> List[date]:
         days.append(cursor)
         cursor += timedelta(days=7)
     return days
+
+def _period_weeks(conn: sqlite3.Connection, sundays: List[date]) -> List[ReportWeek]:
+    """Finished units for each Sunday, in rate-table order."""
+    ensure_operator_metrics_table(conn)
+    by_sunday: Dict[str, Dict[str, int]] = {}
+    seen = set()
+    for sunday in sundays:
+        year, number = week_identifier_for_date(sunday)
+        rows = get_operator_metric_rows(conn, year, number)
+        stored = {}
+        for name, row in rows.items():
+            stored[name] = int(row["units_week"] or 0)
+            seen.add(name)
+        by_sunday[sunday.isoformat()] = stored
+    names = set(get_model_operator_names(conn))
+    names.update(seen)
+    ordered = sorted(names)
+    finished: List[ReportWeek] = []
+    for day in sundays:
+        stored = by_sunday[day.isoformat()]
+        finished.append(ReportWeek(
+            weekStart=day.isoformat(),
+            operators=[
+                WeekFinished(operatorName=name, units=stored.get(name, 0))
+                for name in ordered
+            ],
+        ))
+    return finished
 
 def _period_rates(conn: sqlite3.Connection, sundays: List[date]) -> List[PeriodRate]:
     ensure_operator_metrics_table(conn)
@@ -221,7 +250,8 @@ def _span_changes(
 ) -> tuple[List[PeriodChange], List[PeriodChange]]:
     version = get_db_version(conn)
     version = migrate_to_1_0_0(conn, version)
-    migrate_to_1_1_0(conn, version)
+    version = migrate_to_1_1_0(conn, version)
+    migrate_to_1_2_0(conn, version)
     last = end + timedelta(days=6)
     order: List[PeriodChange] = []
     waiting: List[PeriodChange] = []

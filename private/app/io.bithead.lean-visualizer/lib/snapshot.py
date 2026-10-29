@@ -21,7 +21,8 @@ def take_snapshot(conn: sqlite3.Connection, source: str) -> MaterialLog:
     """Photograph the tracked set and return the diff from the previous snapshot."""
     version = get_db_version(conn)
     version = migrate_to_1_0_0(conn, version)
-    migrate_to_1_1_0(conn, version)
+    version = migrate_to_1_1_0(conn, version)
+    migrate_to_1_2_0(conn, version)
     state = read_board_state(conn)
     schedule = build_schedule(conn)
     now = local_now()
@@ -70,7 +71,8 @@ def latest_log(conn: sqlite3.Connection) -> MaterialLog:
     """The diff written by the newest snapshot. Empty before the first one."""
     version = get_db_version(conn)
     version = migrate_to_1_0_0(conn, version)
-    migrate_to_1_1_0(conn, version)
+    version = migrate_to_1_1_0(conn, version)
+    migrate_to_1_2_0(conn, version)
     row = read_latest_priority_snapshot(conn)
     if row is None:
         return MaterialLog()

@@ -1,0 +1,146 @@
+<div class="ui-modal">
+  <script type="text/javascript">
+    function $(this.id)(view) {
+
+      const GROUPS = ["SD Task", "SD Bug", "SO", "Uncategorized"];
+
+      let pillar = "";
+      let tickets = [];
+      let jiraRoot = "";
+
+      /**
+       * Returns one ticket table.
+       *
+       * @param {Array<object>} rows
+       * @returns {HTMLTableElement}
+       */
+      function ticketTable(rows) {
+        const table = document.createElement("table");
+        table.innerHTML = "<thead><tr>"
+          + "<th class=\"key\" title=\"Key\">Key</th>"
+          + "<th class=\"summary\" title=\"Description\">Description</th>"
+          + "<th class=\"operator\" title=\"Operator\">Operator</th>"
+          + "</tr></thead>";
+        const body = document.createElement("tbody");
+        table.appendChild(body);
+        if (isEmpty(rows)) {
+          const empty = document.createElement("tr");
+          const cell = document.createElement("td");
+          cell.colSpan = 3;
+          cell.textContent = "No tickets in this period.";
+          empty.appendChild(cell);
+          body.appendChild(empty);
+          return table;
+        }
+        for (const ticket of rows) {
+          const tr = document.createElement("tr");
+          const key = document.createElement("td");
+          key.className = "key";
+          key.innerHTML = keyLink(ticket.issueKey);
+          const summary = document.createElement("td");
+          summary.className = "summary";
+          const description = ticket.description || "—";
+          summary.textContent = description;
+          summary.title = description;
+          const operator = document.createElement("td");
+          operator.className = "operator";
+          const names = (ticket.operators || []).join(", ");
+          operator.textContent = names;
+          operator.title = names;
+          tr.appendChild(key);
+          tr.appendChild(summary);
+          tr.appendChild(operator);
+          body.appendChild(tr);
+        }
+        return table;
+      }
+
+      /**
+       * Returns the issue key, linked when a Jira root is configured.
+       *
+       * @param {string} key
+       * @returns {string}
+       */
+      function keyLink(key) {
+        const text = escapeHtml(key || "");
+        if (isEmpty(jiraRoot) || isEmpty(key)) {
+          return text;
+        }
+        const href = String(jiraRoot).replace(/\/$/, "") + "/browse/" + encodeURIComponent(key);
+        return "<a class=\"jira-key\" href=\"" + escapeHtml(href) + "\" target=\"_blank\">" + text + "</a>";
+      }
+
+      /**
+       * @param {*} value
+       * @returns {string}
+       */
+      function escapeHtml(value) {
+        return String(value)
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll("\"", "&quot;");
+      }
+
+      /**
+       * Returns the tickets in one Unassigned group.
+       *
+       * @param {string} group
+       * @returns {Array<object>}
+       */
+      function ticketsIn(group) {
+        return tickets.filter(function(ticket) {
+          return ticket.group === group;
+        });
+      }
+
+      function close() {
+        view.ui.close();
+      }
+      this.close = close;
+
+      /**
+       * @param {{pillar: string, tickets: Array<object>, jiraRootUrl: string}} options
+       */
+      function configure(options) {
+        pillar = options && options.pillar ? options.pillar : "";
+        tickets = options && Array.isArray(options.tickets) ? options.tickets : [];
+        jiraRoot = options && options.jiraRootUrl ? options.jiraRootUrl : "";
+      }
+      this.configure = configure;
+
+      function viewDidLoad() {
+        view.querySelector(".title").textContent = pillar;
+        const host = view.ui.div("body");
+        host.replaceChildren();
+        if (pillar === "Unassigned") {
+          for (const group of GROUPS) {
+            const fieldset = document.createElement("fieldset");
+            const legend = document.createElement("legend");
+            legend.textContent = group;
+            const scroll = document.createElement("div");
+            scroll.className = "task-scroll";
+            scroll.appendChild(ticketTable(ticketsIn(group)));
+            fieldset.appendChild(legend);
+            fieldset.appendChild(scroll);
+            host.appendChild(fieldset);
+          }
+          return;
+        }
+        const scroll = document.createElement("div");
+        scroll.className = "task-scroll";
+        scroll.appendChild(ticketTable(tickets));
+        host.appendChild(scroll);
+      }
+      this.viewDidLoad = viewDidLoad;
+    }
+  </script>
+
+  <div class="title"></div>
+  <div class="container vbox gap-20" style="width: 640px;">
+    <div name="body" class="vbox gap-20" style="max-height: 520px; overflow: auto;"></div>
+    <div class="controls">
+      <button class="default" onclick="$(this.controller).close();">Close</button>
+    </div>
+  </div>
+</div>

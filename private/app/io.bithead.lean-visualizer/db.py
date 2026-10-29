@@ -88,6 +88,7 @@ def migrate_to_1_0_0(conn: sqlite3.Connection, version: tuple | None) -> tuple:
             week_end TEXT NOT NULL,
             issue_key TEXT NOT NULL,
             issue_description TEXT,
+            issue_type TEXT,
             parent_task TEXT,
             planned INTEGER NOT NULL,
             release_version TEXT NOT NULL DEFAULT '',
@@ -215,6 +216,27 @@ def migrate_to_1_1_0(conn: sqlite3.Connection, version: tuple | None) -> tuple:
     conn.commit()
     return (1, 1, 0)
 
+def migrate_to_1_2_0(conn: sqlite3.Connection, version: tuple | None) -> tuple:
+    """Add issue_type to the stored finished tasks."""
+    if version is not None and version >= (1, 2, 0):
+        return version
+
+    logging.info("Lean Visualizer: applying db migration v1.2.0")
+    cursor = conn.execute(
+        "PRAGMA table_info(visualizer_operator_metric_tasks)"
+    )
+    columns = {row[1] for row in cursor.fetchall()}
+    if "issue_type" not in columns:
+        conn.execute(
+            "ALTER TABLE visualizer_operator_metric_tasks ADD COLUMN issue_type TEXT"
+        )
+    conn.execute(
+        "INSERT INTO versions (version, created_at) VALUES (?, datetime('now'))",
+        ("1.2.0",),
+    )
+    conn.commit()
+    return (1, 2, 0)
+
 def start() -> None:
     logging.info("Starting Lean Visualizer...")
     cfg = get_config()
@@ -225,6 +247,7 @@ def start() -> None:
         logging.info("Lean Visualizer: db version (%s)", ver)
         ver = migrate_to_1_0_0(conn, ver)
         ver = migrate_to_1_1_0(conn, ver)
+        ver = migrate_to_1_2_0(conn, ver)
     finally:
         conn.close()
 
@@ -474,6 +497,7 @@ def ensure_operator_metric_tasks_table(conn: sqlite3.Connection) -> None:
             week_end TEXT NOT NULL,
             issue_key TEXT NOT NULL,
             issue_description TEXT,
+            issue_type TEXT,
             parent_task TEXT,
             planned INTEGER NOT NULL,
             release_version TEXT NOT NULL DEFAULT '',

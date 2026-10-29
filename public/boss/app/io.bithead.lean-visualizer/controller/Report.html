@@ -4,6 +4,8 @@
 
       const API = "/api/io.bithead.lean-visualizer";
       const HISTORY_START = "2025-12-28";
+      const CHART_COLORS = ["#1f4b99", "#b42318", "#0f7b4c", "#8a4b08", "#6b3fa0", "#0e7490", "#9a3412", "#365314"];
+      const TICKET_GROUPS = ["SD Task", "SD Bug", "SO", "Uncategorized"];
 
       let callerRole = "Admin";
       let jiraRootUrl = "";
@@ -47,6 +49,23 @@
         }, 1000);
       }
       this.exportReport = exportReport;
+
+      /**
+       * Opens the tickets counted on one finished-work pillar.
+       *
+       * @param {object} row
+       */
+      async function openPillar(row) {
+        const win = await $(app.controller).loadController("PillarTickets");
+        win.ui.show(function(ctrl) {
+          ctrl.configure({
+            pillar: row.pillar,
+            tickets: ticketsFor(row),
+            jiraRootUrl: jiraRootUrl
+          });
+        });
+      }
+      this.openPillar = openPillar;
 
       /**
        * @param {{role: string}} options - Admin sees Save Snapshot
@@ -154,13 +173,17 @@
         for (const row of rows) {
           const count = Number(row.count) || 0;
           const width = max === 0 ? 0 : (count / max) * 100;
-          const line = document.createElement("div");
+          const line = document.createElement("button");
+          line.type = "button";
           line.className = "pillar-row";
           line.innerHTML = `<span class="pillar-name">${escapeHtml(row.pillar)}</span>`
             + `<span class="pillar-track"><span class="pillar-fill" style="width: ${width}%"></span></span>`
             + `<span class="pillar-count">${escapeHtml(count)}</span>`
             + `<span class="pillar-percent">${escapeHtml(percentText(row.share))}</span>`;
           line.querySelector(".pillar-name").title = String(row.pillar || "");
+          line.addEventListener("click", function() {
+            openPillar(row);
+          });
           host.appendChild(line);
         }
       }
@@ -415,6 +438,7 @@
 <h1>Capacity report</h1>
 <p class="span">${escapeHtml(spanHeading(report.from, report.to))}</p>
 ${ratesSection(report.rates)}
+${weeksSection(report)}
 ${pillarsSection(report.pillars)}
 ${tracksSection(report.tracks)}
 ${changesSection(report.order, report.waiting)}
@@ -471,17 +495,108 @@ ${changesSection(report.order, report.waiting)}
         const lines = rows.map(function(row) {
           const count = Number(row.count) || 0;
           const width = max === 0 ? 0 : (count / max) * 100;
-          return `<div class="pillar">`
+          const tickets = ticketsFor(row);
+          const list = row.pillar === "Unassigned"
+            ? unassignedTables(tickets)
+            : ticketTable(tickets);
+          return `<details class="tickets">`
+            + `<summary><div class="pillar">`
             + `<span class="name">${escapeHtml(row.pillar)}</span>`
             + `<span class="track"><span class="fill" style="width: ${width}%"></span></span>`
             + `<span class="count">${escapeHtml(count)}</span>`
             + `<span class="percent">${escapeHtml(percentText(row.share))}</span>`
-            + `</div>`;
+            + `</div></summary>`
+            + list
+            + `</details>`;
         }).join("");
         return `<section>
 <h2>Finished work by pillar</h2>
 ${lines}
 </section>`;
+      }
+
+      /**
+       * Returns the tickets shown for one pillar.
+       *
+       * @param {object} row
+       * @returns {Array<object>}
+       */
+      function ticketsFor(row) {
+        // The report does not return tickets yet.
+        return standInTickets(row.pillar);
+      }
+
+      /**
+       * Returns one sample ticket, or one in each Unassigned group.
+       *
+       * @param {string} pillar
+       * @returns {Array<object>}
+       */
+      function standInTickets(pillar) {
+        if (pillar === "Unassigned") {
+          return [
+            { issueKey: "STUB-1", description: "Replace the lobby sign", operators: ["Ada Lane"], group: "SD Task" },
+            { issueKey: "STUB-2", description: "The door sticks when it opens", operators: ["Ada Lane", "Bea Moss"], group: "SD Bug" },
+            { issueKey: "STUB-3", description: "Ship the kiosk build", operators: ["Cal Nguyen"], group: "SO" },
+            { issueKey: "STUB-4", description: "A ticket whose type is not stored yet", operators: ["Dee Patel"], group: "Uncategorized" }
+          ];
+        }
+        return [{
+          issueKey: "STUB-1",
+          description: "Paint the lobby doors along the north corridor before the release window closes",
+          operators: ["Ada Lane"],
+          group: "SD Task"
+        }];
+      }
+
+      /**
+       * Returns the four Unassigned tables.
+       *
+       * @param {Array<object>} tickets
+       * @returns {string}
+       */
+      function unassignedTables(tickets) {
+        return TICKET_GROUPS.map(function(group) {
+          const rows = tickets.filter(function(ticket) {
+            return ticket.group === group;
+          });
+          return `<fieldset><legend>${escapeHtml(group)}</legend>${ticketTable(rows)}</fieldset>`;
+        }).join("");
+      }
+
+      /**
+       * Returns one ticket table.
+       *
+       * @param {Array<object>} tickets
+       * @returns {string}
+       */
+      function ticketTable(tickets) {
+        const head = "<thead><tr><th>Key</th><th>Description</th><th>Operator</th></tr></thead>";
+        if (isEmpty(tickets)) {
+          return `<table>${head}<tbody><tr><td class="empty" colspan="3">No tickets in this period.</td></tr></tbody></table>`;
+        }
+        const body = tickets.map(function(ticket) {
+          const names = (ticket.operators || []).join(", ");
+          return `<tr><td>${ticketKey(ticket.issueKey)}</td>`
+            + `<td>${escapeHtml(ticket.description || "")}</td>`
+            + `<td>${escapeHtml(names)}</td></tr>`;
+        }).join("");
+        return `<table>${head}<tbody>${body}</tbody></table>`;
+      }
+
+      /**
+       * Returns the issue key, linked when a Jira root is configured.
+       *
+       * @param {string} key
+       * @returns {string}
+       */
+      function ticketKey(key) {
+        const text = escapeHtml(key || "");
+        const root = String(jiraRootUrl || "").replace(/\/$/, "");
+        if (isEmpty(root) || isEmpty(key)) {
+          return text;
+        }
+        return `<a href="${root}/browse/${encodeURIComponent(key)}">${text}</a>`;
       }
 
       /**
@@ -555,6 +670,168 @@ ${changeTable(waiting, true, "No waiting time in this period.")}
       }
 
       /**
+       * Returns the operator chart and the totals chart.
+       *
+       * @param {object} report
+       * @returns {string}
+       */
+      function weeksSection(report) {
+        const weeks = Array.isArray(report.weeks) ? report.weeks : [];
+        return `<section>
+<h2>Work units by operator</h2>
+${unitsChart(weeks, operatorSeries(report, weeks), "Work units by operator")}
+</section>
+<section>
+<h2>Work units in total</h2>
+${unitsChart(weeks, [totalSeries(weeks)], "Work units in total")}
+</section>`;
+      }
+
+      /**
+       * @param {object} report
+       * @param {Array<object>} weeks
+       * @returns {Array<{name: string, color: string, values: Array<number>}>}
+       */
+      function operatorSeries(report, weeks) {
+        const names = (report.rates || []).map(function(row) { return row.operatorName; });
+        return names.map(function(name, index) {
+          return {
+            name: name,
+            color: CHART_COLORS[index % CHART_COLORS.length],
+            values: weeks.map(function(week) { return unitsFor(week, name); })
+          };
+        });
+      }
+
+      /**
+       * @param {Array<object>} weeks
+       * @returns {{name: string, color: string, values: Array<number>}}
+       */
+      function totalSeries(weeks) {
+        return {
+          name: "Total",
+          color: CHART_COLORS[0],
+          values: weeks.map(function(week) {
+            return (week.operators || []).reduce(function(sum, operator) {
+              return sum + unitsValue(operator.units);
+            }, 0);
+          })
+        };
+      }
+
+      /**
+       * @param {object} week
+       * @param {string} name
+       * @returns {number}
+       */
+      function unitsFor(week, name) {
+        const row = (week.operators || []).find(function(operator) {
+          return operator.operatorName === name;
+        });
+        return row ? unitsValue(row.units) : 0;
+      }
+
+      /**
+       * @param {*} value
+       * @returns {number}
+       */
+      function unitsValue(value) {
+        const units = Number(value);
+        return Number.isFinite(units) ? units : 0;
+      }
+
+      /**
+       * Returns one weekly-units chart.
+       *
+       * @param {Array<object>} weeks
+       * @param {Array<{name: string, color: string, values: Array<number>}>} series
+       * @param {string} label
+       * @returns {string}
+       */
+      function unitsChart(weeks, series, label) {
+        const width = 704;
+        const height = 280;
+        const left = 48;
+        const right = 16;
+        const top = 16;
+        const bottom = 36;
+        const plotWidth = width - left - right;
+        const plotHeight = height - top - bottom;
+        const step = weeks.length > 1 ? plotWidth / (weeks.length - 1) : 0;
+        const xFor = function(index) { return left + index * step; };
+        const maxUnits = Math.max(1, ...series.flatMap(function(entry) { return entry.values; }));
+        const yFor = function(value) { return top + (1 - value / maxUnits) * plotHeight; };
+        const grid = [];
+        for (let tick = 0; tick <= 4; tick += 1) {
+          const value = (maxUnits / 4) * tick;
+          const y = yFor(value);
+          grid.push(`<line x1="${left}" y1="${y}" x2="${width - right}" y2="${y}" stroke="#1c1b19" stroke-opacity="0.15"/>`);
+          grid.push(`<text x="${left - 8}" y="${y + 4}" text-anchor="end" font-size="11">${Math.round(value)}</text>`);
+        }
+        const labeled = labelIndexes(weeks.length, step);
+        const labels = weeks.map(function(week, index) {
+          if (labeled.indexOf(index) === -1) {
+            return "";
+          }
+          return `<text x="${xFor(index)}" y="${height - 12}" text-anchor="middle" font-size="11">${escapeHtml(shortDate(week.weekStart))}</text>`;
+        }).join("");
+        const marks = series.map(function(entry) {
+          const segments = [];
+          for (let index = 0; index < entry.values.length - 1; index += 1) {
+            segments.push(`<line x1="${xFor(index)}" y1="${yFor(entry.values[index])}" x2="${xFor(index + 1)}" y2="${yFor(entry.values[index + 1])}" stroke="${entry.color}" stroke-width="2"/>`);
+          }
+          const dots = entry.values.map(function(value, index) {
+            const title = `${weekChoiceName(parseIso(weeks[index].weekStart))}, ${entry.name}, ${value}`;
+            return `<circle cx="${xFor(index)}" cy="${yFor(value)}" r="3" fill="${entry.color}"><title>${escapeHtml(title)}</title></circle>`;
+          }).join("");
+          return segments.join("") + dots;
+        }).join("");
+        const legend = series.map(function(entry) {
+          return `<span class="legend-item"><span class="swatch" style="background:${entry.color}"></span>${escapeHtml(entry.name)}</span>`;
+        }).join("");
+        return `<svg class="chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeHtml(label)}">`
+          + grid.join("")
+          + `<line x1="${left}" y1="${top + plotHeight}" x2="${width - right}" y2="${top + plotHeight}" stroke="#1c1b19"/>`
+          + `<line x1="${left}" y1="${top}" x2="${left}" y2="${top + plotHeight}" stroke="#1c1b19"/>`
+          + marks
+          + labels
+          + `</svg><div class="legend">${legend}</div>`;
+      }
+
+      /**
+       * @param {number} count
+       * @param {number} step
+       * @returns {Array<number>}
+       */
+      function labelIndexes(count, step) {
+        if (count <= 1) {
+          return [0];
+        }
+        const minGap = 36;
+        const chosen = [0];
+        let last = 0;
+        const end = (count - 1) * step;
+        for (let index = 1; index < count - 1; index += 1) {
+          const x = index * step;
+          if (x - last >= minGap && end - x >= minGap) {
+            chosen.push(index);
+            last = x;
+          }
+        }
+        chosen.push(count - 1);
+        return chosen;
+      }
+
+      /**
+       * @param {string} iso
+       * @returns {string}
+       */
+      function shortDate(iso) {
+        const value = parseIso(iso);
+        return `${value.getMonth() + 1}/${value.getDate()}`;
+      }
+
+      /**
        * Returns the CSS for the stand-alone report.
        *
        * @returns {string}
@@ -579,11 +856,21 @@ ul { margin: 12px 0 0; padding-left: 18px; color: #3f3a34; }
 .pillar .track { flex: 6 1 0; min-width: 0; height: 14px; background: #e7e2d8; }
 .pillar .fill { display: block; height: 100%; background: #1f4e79; }
 .pillar .count, .pillar .percent { flex: 1 1 0; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
+details.tickets { margin: 8px 0; }
+details.tickets > summary { cursor: pointer; }
+details.tickets .pillar { margin: 4px 0; }
+details.tickets fieldset { margin: 12px 0 0; padding: 8px 12px 12px; border: 1px solid #e4dfd6; }
+details.tickets legend { padding: 0 6px; }
+a { color: #1f4e79; }
+.chart { width: 100%; height: auto; }
+.legend { margin: 8px 0 0; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; margin: 0 14px 6px 0; }
+.swatch { display: inline-block; width: 10px; height: 10px; }
 @media print {
   body { background: #fff; }
   article { margin: 0; max-width: none; }
   h2, h3 { break-after: avoid; }
-  tr, .pillar { break-inside: avoid; }
+  tr, .pillar, .chart { break-inside: avoid; }
 }
 }`;
       }

@@ -9,7 +9,8 @@
  * span. The pillar section is bars,
  * the track names the feature sitting on it, and the two change tables
  * each receive a row. Export downloads an HTML file titled Capacity
- * report that names the selected week. Counts, percents, and which
+ * report that names the selected week. The file charts work units by
+ * operator and in total. Counts, percents, and which
  * log line falls in the span stay in the private suite. Recent weeks
  * already hold snapshot lines, so the empty sentence is not required.
  *
@@ -263,6 +264,10 @@ test.describe("the capacity report @window", () => {
     expect(html).toContain("This list is today's board.");
     expect(html).toContain("Reprioritization");
     expect(html).toContain("Waiting (Blocked)");
+    const operatorChart = html.split("<h2>Work units by operator</h2>")[1].split("<h2>Work units in total</h2>")[0];
+    const totalChart = html.split("<h2>Work units in total</h2>")[1].split("<h2>Finished work by pillar</h2>")[0];
+    expect(operatorChart).toContain("<circle");
+    expect(totalChart).toContain("<circle");
 
     const earlier = addDays(sunday, -7);
     await selectPopupOption(report, "from", weekLabel(earlier));

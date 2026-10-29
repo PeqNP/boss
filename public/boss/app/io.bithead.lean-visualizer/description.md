@@ -19,7 +19,7 @@ A work unit is one Jira issue, meant to be one or two days. An operator's rate i
 
 The weekly sync stays. It is what feeds that eight-week rate. The history already stored runs from the week of 28 December 2025.
 
-The capacity report is a window in the same app. An employee opens on the report. An admin opens it from Dashboards. From and To are each a Sunday–Saturday week, and both open on the previous complete week. The same week on both is that one week. A span includes every Sunday from From through To. The choices run from the week of 28 December 2025 through that previous complete week, newest first. Each choice is that week's number and its Sunday, as `Week 42: 10/18/2026`. A week that has not finished is left off the list. Export downloads that report as one HTML file of the selected weeks and every section. The file opens on its own.
+The capacity report is a window in the same app. An employee opens on the report. An admin opens it from Dashboards. From and To are each a Sunday–Saturday week, and both open on the previous complete week. The same week on both is that one week. A span includes every Sunday from From through To. The choices run from the week of 28 December 2025 through that previous complete week, newest first. Each choice is that week's number and its Sunday, as `Week 42: 10/18/2026`. A week that has not finished is left off the list. Export downloads that report as one HTML file of the selected weeks and every section. The file opens on its own. It charts finished work units for each selected week, by operator and in total, with a dot on every Sunday.
 
 It shows:
 

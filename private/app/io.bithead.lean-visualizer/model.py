@@ -124,10 +124,28 @@ class PeriodRate(BaseModel):
     weeks: int
 
 
+class WeekFinished(BaseModel):
+    operatorName: str
+    units: int
+
+
+class ReportWeek(BaseModel):
+    weekStart: str
+    operators: List[WeekFinished]
+
+
+class PillarTicket(BaseModel):
+    issueKey: str
+    description: str
+    operators: List[str]
+    group: str
+
+
 class PillarCompleted(BaseModel):
     pillar: str
     count: int
     share: float
+    tickets: List[PillarTicket] = Field(default_factory=list)
 
 
 class PeriodChange(BaseModel):
@@ -156,6 +174,7 @@ class CapacityReport(BaseModel):
     to: str
     weekCount: int
     rates: List[PeriodRate]
+    weeks: List[ReportWeek]
     pillars: List[PillarCompleted]
     order: List[PeriodChange]
     waiting: List[PeriodChange]

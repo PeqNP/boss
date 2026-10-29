@@ -27,6 +27,7 @@
         "VirtualFeature": { "modal": true },
         "TaskMetrics": { "modal": true },
         "Tasks": { "modal": true },
+        "PillarTickets": { "modal": true },
         "FinishedWork": { "modal": true },
         "ReleasedWork": { "modal": true },
         "Releases": { "modal": true }

@@ -1,8 +1,8 @@
 # 06 — Weekly units on the exported report
 
-Status: specified. Awaiting confirmation. Stage 1 is next.
+Status: done. Stage 8 is built.
 
-The exported capacity report draws the Task Metrics chart for the weeks selected in From and To. [05-export-report.md](05-export-report.md) stays the contract of the file that is already built. [04-capacity-report.md](04-capacity-report.md) stays the contract of the on-screen report. `description.md` changes when this feature ships.
+The exported capacity report draws the Task Metrics chart for the weeks selected in From and To. [05-export-report.md](05-export-report.md) stays the contract of the file that is already built. [04-capacity-report.md](04-capacity-report.md) stays the contract of the on-screen report. `description.md` describes the two charts.
 
 The file gains two charts. One is finished work units by operator. The other is the total of those units. Each chart has a dot for every Sunday from From through To.
 

@@ -588,6 +588,10 @@ def test_report(monkeypatch):
         assert ada.unplannedPerWeek == 1, "it: the rate divides by one week"
         assert ada.totalPerWeek == 5, "it: the rate divides by one week"
         assert ada.weeks == 1, "it: the rate divides by one week"
+        ada_units = next(item.units for item in report.weeks[0].operators if item.operatorName == "Ada")
+        assert report.weeks[0].weekStart == iso(sunday), "it: one stored week puts that operator's units on that Sunday"
+        assert ada_units == 5, "it: one stored week puts that operator's units on that Sunday"
+        assert ada_units == ada.plannedTotal + ada.unplannedTotal, "it: the sum of an operator's weekly units equals that operator's planned total plus unplanned total"
     finally:
         conn.close()
 
@@ -607,6 +611,37 @@ def test_report(monkeypatch):
         assert ada.weeks == 2, "it: that week counts as zero and the rate divides by two"
         assert bea.plannedTotal == 0, "it: that week counts as zero and the rate divides by two"
         assert bea.weeks == 2, "it: that week counts as zero and the rate divides by two"
+        assert [week.weekStart for week in report.weeks] == [iso(earlier), iso(sunday)], "it: the Sundays run oldest first"
+        ada_units = [
+            next(item.units for item in week.operators if item.operatorName == "Ada")
+            for week in report.weeks
+        ]
+        assert ada_units[1] == 0, "it: a second Sunday with no stored row is present and is 0"
+        assert sum(ada_units) == ada.plannedTotal + ada.unplannedTotal, "it: the sum of an operator's weekly units equals that operator's planned total plus unplanned total"
+    finally:
+        conn.close()
+
+    # describe: the series is one point per Sunday in the span
+    state = lv.default_visualizer_state()
+    state["operators"] = [operator("Ada")]
+    conn, _saved = open_board(state)
+    try:
+        lv.record_operator_week(conn, "Ada", earlier, 4, 0)
+        lv.record_operator_week(conn, "Cal", sunday, 3, 1)
+        report = lv.capacity_report(conn, earlier, sunday)
+
+        def series(name):
+            return [
+                next(item.units for item in week.operators if item.operatorName == name)
+                for week in report.weeks
+            ]
+
+        assert [week.weekStart for week in report.weeks] == [iso(earlier), iso(sunday)], "it: the Sundays run oldest first"
+        assert series("Ada") == [4, 0], "it: a second Sunday with no stored row is present and is 0"
+        assert series("Cal") == [0, 3], "it: an operator who is not on the board and has units in the span is in the series"
+        cal = named_rate(report, "Cal")
+        assert sum(series("Cal")) == cal.plannedTotal + cal.unplannedTotal, "it: the sum of an operator's weekly units equals that operator's planned total plus unplanned total"
+        assert [item.operatorName for item in report.weeks[0].operators] == [item.operatorName for item in report.rates], "it: an operator who is not on the board and has units in the span is in the series"
     finally:
         conn.close()
 

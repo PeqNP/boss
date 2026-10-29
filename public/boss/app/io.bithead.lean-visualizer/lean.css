@@ -172,6 +172,18 @@ table[name="logs"] .log-note {
   gap: 10px;
 }
 
+button.pillar-row {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
 .pillar-name,
 .pillar-track,
 .pillar-count,
@@ -264,6 +276,14 @@ table.change-table td:nth-child(5) {
 .task-scroll td.kind {
   width: 7em;
   white-space: nowrap;
+}
+
+.task-scroll th.operator,
+.task-scroll td.operator {
+  width: 16em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .task-scroll th.summary,
