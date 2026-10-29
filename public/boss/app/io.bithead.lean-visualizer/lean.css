@@ -172,13 +172,22 @@ table[name="logs"] .log-note {
   gap: 10px;
 }
 
+.pillar-name,
+.pillar-track,
+.pillar-count,
+.pillar-percent {
+  min-width: 0;
+}
+
 .pillar-name {
-  width: 18em;
-  flex: none;
+  flex: 2 1 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .pillar-track {
-  flex: 1;
+  flex: 6 1 0;
   height: 16px;
   background: #e6e6e6;
 }
@@ -189,11 +198,12 @@ table[name="logs"] .log-note {
   background: #336699;
 }
 
-.pillar-value {
-  width: 8em;
-  flex: none;
+.pillar-count,
+.pillar-percent {
+  flex: 1 1 0;
   text-align: right;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 table.change-table {
@@ -201,18 +211,30 @@ table.change-table {
   width: 100%;
 }
 
-table.change-table td.change-feature {
+table.change-table td.change-feature,
+table.change-table td.note {
   overflow: hidden;
+}
+
+table.change-table .clip,
+table.change-table td.note {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 table.change-table .key-part {
   white-space: pre;
 }
 
-table.change-table .feature-desc {
-  overflow: hidden;
-  white-space: pre;
-  text-overflow: ellipsis;
+table.change-table th:nth-child(2),
+table.change-table td:nth-child(2) {
+  width: 62.5%;
+}
+
+table.change-table th:nth-child(3),
+table.change-table td:nth-child(3) {
+  width: 37.5%;
 }
 
 table.change-table th:first-child,

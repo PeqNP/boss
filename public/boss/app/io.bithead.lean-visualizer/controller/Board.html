@@ -346,7 +346,7 @@
       async function loadWeek() {
         const summary = await os.network.get(API + "/metrics?week_start=" + isoDate(viewedWeek));
         const tasks = await os.network.get(API + "/metrics-tasks?week_start=" + isoDate(viewedWeek));
-        weekLabel = summary.weekStart;
+        weekLabel = weekChoiceName(viewedWeek);
         jiraQuery = tasks.jiraQuery || "";
         weekMetrics = {};
         for (const row of summary.operators) {
@@ -959,6 +959,30 @@
         const month = String(value.getMonth() + 1).padStart(2, "0");
         const day = String(value.getDate()).padStart(2, "0");
         return value.getFullYear() + "-" + month + "-" + day;
+      }
+
+      /**
+       * Returns the Sunday week number.
+       *
+       * @param {Date} sunday
+       * @returns {number}
+       */
+      function weekNumber(sunday) {
+        const yearStart = new Date(sunday.getFullYear(), 0, 1);
+        const yday = Math.round((sunday - yearStart) / 86400000);
+        return Math.floor((yday + 7 - sunday.getDay()) / 7);
+      }
+
+      /**
+       * Returns the week number and that Sunday.
+       *
+       * @param {Date} sunday
+       * @returns {string}
+       */
+      function weekChoiceName(sunday) {
+        const month = String(sunday.getMonth() + 1).padStart(2, "0");
+        const day = String(sunday.getDate()).padStart(2, "0");
+        return `Week ${weekNumber(sunday)}: ${month}/${day}/${sunday.getFullYear()}`;
       }
 
       function previousCompleteSunday() {

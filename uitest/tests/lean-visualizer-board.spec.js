@@ -42,6 +42,43 @@ const FIXTURE = {
 let original = null;
 
 /**
+ * The Sunday that ended before this week.
+ *
+ * @returns {Date}
+ */
+function previousCompleteSunday() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const sunday = new Date(today);
+  sunday.setDate(today.getDate() - today.getDay() - 7);
+  return sunday;
+}
+
+/**
+ * Returns the Sunday week number.
+ *
+ * @param {Date} sunday
+ * @returns {number}
+ */
+function weekNumber(sunday) {
+  const yearStart = new Date(sunday.getFullYear(), 0, 1);
+  const yday = Math.round((sunday - yearStart) / 86400000);
+  return Math.floor((yday + 7 - sunday.getDay()) / 7);
+}
+
+/**
+ * The board label for a Sunday week.
+ *
+ * @param {Date} sunday
+ * @returns {string}
+ */
+function weekLabel(sunday) {
+  const month = String(sunday.getMonth() + 1).padStart(2, "0");
+  const day = String(sunday.getDate()).padStart(2, "0");
+  return `Week ${weekNumber(sunday)}: ${month}/${day}/${sunday.getFullYear()}`;
+}
+
+/**
  * @param {import('@playwright/test').APIResponse} response
  * @param {string} what
  * @returns {Promise<object>}
@@ -98,6 +135,7 @@ test.describe("the board saves and reads back @window", () => {
     const board = await openBoard(page);
     await expect(board.locator("[data-role='track-name']")).toHaveText("Platform");
     await expect(board.locator("table[name='backlog']")).toContainText("FR-9001: Paint the door");
+    await expect(board.locator("span[name='week-label']")).toHaveText(weekLabel(previousCompleteSunday()));
   });
 
   test("renaming an operator reads back", async ({ page }) => {

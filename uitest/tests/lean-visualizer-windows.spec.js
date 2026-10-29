@@ -160,10 +160,13 @@ test.describe("windows the board opens @window", () => {
     await released.getByRole("button", { name: "Close" }).click();
     await expect(released).toBeHidden();
 
-    const week = await board.locator("span[name='week-label']").textContent();
+    const label = (await board.locator("span[name='week-label']").textContent() || "").trim();
+    const shown = label.match(/^Week \d+: (\d{2})\/(\d{2})\/(\d{4})$/);
+    expect(shown, label).not.toBeNull();
+    const sunday = `${shown[3]}-${shown[1]}-${shown[2]}`;
     await selectPopupOption(board, "actions", "View Tasks");
     const tasks = windowByTitle(page, "Tasks Included In Units / Week");
-    await expect(tasks.locator("span[name='week']")).toContainText(week.trim());
+    await expect(tasks.locator("span[name='week']")).toContainText(sunday);
     await tasks.getByRole("button", { name: "Close" }).click();
 
     await clickMenuItem(page, "file-menu", "Finished work");

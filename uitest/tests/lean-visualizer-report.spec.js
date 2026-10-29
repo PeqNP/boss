@@ -8,9 +8,10 @@
  * the Sunday before that lengthens the
  * span. The pillar section is bars,
  * the track names the feature sitting on it, and the two change tables
- * each receive a row. Counts, percents, and which log line falls in
- * the span stay in the private suite. Recent weeks already hold
- * snapshot lines, so the empty sentence is not required.
+ * each receive a row. Export downloads an HTML file titled Capacity
+ * report that names the selected week. Counts, percents, and which
+ * log line falls in the span stay in the private suite. Recent weeks
+ * already hold snapshot lines, so the empty sentence is not required.
  *
  * The live board is put back when the test ends.
  */
@@ -165,6 +166,19 @@ function weekLabel(sunday) {
   return `Week ${weekNumber(sunday)}: ${month}/${day}/${sunday.getFullYear()}`;
 }
 
+/**
+ * @param {import('@playwright/test').Download} download
+ * @returns {Promise<string>}
+ */
+async function downloadedText(download) {
+  const stream = await download.createReadStream();
+  const chunks = [];
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 test.describe("the capacity report @window", () => {
   test.beforeEach(async ({ page }) => {
     await signInAsAdmin(page);
@@ -209,6 +223,17 @@ test.describe("the capacity report @window", () => {
 
     await expect(report.locator("div[name='pillars'] .pillar-name")).toHaveText(PILLARS);
     await expect(report.locator("div[name='pillars'] .pillar-row")).toHaveCount(PILLARS.length);
+    await expect(report.locator("div[name='pillars'] .pillar-count")).toHaveCount(PILLARS.length);
+    await expect(report.locator("div[name='pillars'] .pillar-percent")).toHaveCount(PILLARS.length);
+    await expect(report.locator("div[name='pillars'] .pillar-value")).toHaveCount(0);
+    const pillarCounts = await report.locator("div[name='pillars'] .pillar-count").allTextContents();
+    const pillarPercents = await report.locator("div[name='pillars'] .pillar-percent").allTextContents();
+    for (const text of pillarCounts) {
+      expect(text.trim()).toMatch(/^\d+$/);
+    }
+    for (const text of pillarPercents) {
+      expect(text.trim()).toMatch(/^\d+(\.\d+)?%$/);
+    }
     await expect(report.locator("table[name='open-pillars']")).toHaveCount(0);
 
     const track = report.locator("table[name='tracks'] tbody tr", { hasText: "Ada Lane" });
@@ -220,6 +245,24 @@ test.describe("the capacity report @window", () => {
 
     await expect(report.locator("button[name='checkpoint']")).toHaveCount(0);
     await expect(report.locator("button[name='snapshot']")).toBeVisible();
+
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      report.locator("button[name='export']").click()
+    ]);
+    expect(download.suggestedFilename()).toBe(
+      `capacity-report-${isoDate(sunday)}-${isoDate(sunday)}.html`
+    );
+    const html = await downloadedText(download);
+    expect(html).toContain("<!DOCTYPE html>");
+    expect(html).toContain("<title>Capacity report</title>");
+    expect(html).toContain(label);
+    expect(html).toContain("Planned vs Unplanned");
+    expect(html).toContain("Finished work by pillar");
+    expect(html).toContain("In progress now");
+    expect(html).toContain("This list is today's board.");
+    expect(html).toContain("Reprioritization");
+    expect(html).toContain("Waiting (Blocked)");
 
     const earlier = addDays(sunday, -7);
     await selectPopupOption(report, "from", weekLabel(earlier));
@@ -242,6 +285,7 @@ test.describe("the capacity report @window", () => {
     const report = windowByTitle(page, "Capacity report");
     await expect(report).toBeVisible();
     await expect(report.locator("button[name='snapshot']")).toBeHidden();
+    await expect(report.locator("button[name='export']")).toBeVisible();
     await expect(report.locator("legend", { hasText: "Planned vs Unplanned" })).toHaveText("Planned vs Unplanned");
     await expect(component(report, "ui-popup-menu", "from").locator(".ui-popup-label")).toHaveText(weekLabel(previousCompleteSunday()));
   });

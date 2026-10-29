@@ -7,7 +7,11 @@ contract is [01-plan.md](../../../../private/app/io.bithead.lean-visualizer/plan
 [03-released-work.md](../../../../private/app/io.bithead.lean-visualizer/plans/03-released-work.md)
 is done. Released work replaces Save Checkpoint. The stored checkpoint rows stay.
 [04-capacity-report.md](../../../../private/app/io.bithead.lean-visualizer/plans/04-capacity-report.md)
-is finished. `PillarOpen` stays apart from
+is finished.
+[05-export-report.md](../../../../private/app/io.bithead.lean-visualizer/plans/05-export-report.md)
+is finished. Export downloads the capacity report on screen as one HTML file. Nothing is stored, and there is no new route.
+[06-export-weekly-graph.md](../../../../private/app/io.bithead.lean-visualizer/plans/06-export-weekly-graph.md)
+is specified and awaiting confirmation. Stage 1 is next: the exported file draws a Task Metrics chart for every Sunday in the selected span, by operator and in total. Do not start Stage 1 until the plan is confirmed. `PillarOpen` stays apart from
 `PillarCompleted`, `ScheduleBar` from `CurrentWork`, and `RateOperator`
 from `PeriodRate`. The span rules stay in `lib/report.py`
 and the statements stay in `db.py`. The report window calls
@@ -16,8 +20,8 @@ The client sample is gone. `GET /rate` returns
 the eight-week `ReportResponse` the board reads. `CapacityReport` spells the span start
 `from_` because Python reserves `from`; the screen reads `from`.
 `PeriodRate`, `PillarCompleted`, `PeriodChange`, and `CurrentWork` stay apart
-from the eight-week and open-pillar models. The week row is `.report-toolbar`. From and To list the newest week first, labeled with the week number and that Sunday.
-Counts, percents, and which log line is in the span stay in `test_report`.
+from the eight-week and open-pillar models. The week row is `.report-toolbar`. From and To list the newest week first, labeled with the week number and that Sunday. The board labels the week under inspection the same way.
+Counts, percents, and which log line is in the span stay in `test_report`. On the report the pillar name is 20% of the row, the bar is 60%, and the count and the percent are 10% each, in separate columns.
 `GET /released-work` asks Jira for the Done epics whose fix version is the selected release.
 The test substitutes `fetch_all_issues`. Save Snapshot is the only writer of a
 priority snapshot.
