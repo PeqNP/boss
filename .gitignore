@@ -74,6 +74,7 @@ server/rustweb/target/*
 
 # Lean Visualizer private config
 private/app/io.bithead.lean-visualizer/config.json
+private/app/io.bithead.lean-visualizer/release-note-summaries.json
 
 # io.bithead.lean Godot - Deployment of Godot artifacts TBD.
 **/io.bithead.lean/FactoryFloor.*

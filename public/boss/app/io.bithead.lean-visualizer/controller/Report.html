@@ -434,7 +434,6 @@
 </head>
 <body>
 <article>
-<p class="kicker">Lean Visualizer</p>
 <h1>Capacity report</h1>
 <p class="span">${escapeHtml(spanHeading(report.from, report.to))}</p>
 ${ratesSection(report.rates)}
@@ -833,8 +832,12 @@ ul { margin: 12px 0 0; padding-left: 18px; color: #3f3a34; }
 .pillar .fill { display: block; height: 100%; background: #1f4e79; }
 .pillar .count, .pillar .percent { flex: 1 1 0; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; }
 details.tickets { margin: 8px 0; }
-details.tickets > summary { cursor: pointer; }
-details.tickets .pillar { margin: 4px 0; }
+details.tickets > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; }
+details.tickets > summary::-webkit-details-marker { display: none; }
+details.tickets > summary::marker { content: none; }
+details.tickets > summary::before { content: ""; flex: none; width: 0; height: 0; border-top: 5px solid transparent; border-bottom: 5px solid transparent; border-left: 6px solid #1c1b19; }
+details.tickets[open] > summary::before { border-top: 6px solid #1c1b19; border-right: 5px solid transparent; border-bottom: 0; border-left: 5px solid transparent; }
+details.tickets > summary .pillar { flex: 1; margin: 0; }
 details.tickets fieldset { margin: 12px 0 0; padding: 8px 12px 12px; border: 1px solid #e4dfd6; }
 details.tickets legend { padding: 0 6px; }
 a { color: #1f4e79; }
