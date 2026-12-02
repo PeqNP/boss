@@ -1,6 +1,6 @@
 # Session Memory — Websites
 
-Stage 7 (reconcile the models) is done. Stage 8 (UI tests) is next. One stage remains.
+Stage 8 (UI tests) is done. No stage remains.
 
 ## Watch out for
 
@@ -12,6 +12,8 @@ Stage 7 (reconcile the models) is done. Stage 8 (UI tests) is next. One stage re
 - `Website` is the only response shape. `WebsiteCreate` is `{name, shortName}` and `WebsiteUpdate` is `{name}`. They stay subsets. A create carries the name and the short name. A rename carries the name.
 - Delete and Upload are in the markup from the start, then hidden until the first save. The File menu is generated once, so the option is hidden by matching the upload button's `onclick`.
 - `UIListBox.hasSelectedOption` reports a selection on a single-select list with no rows. `refresh` enables Open from `rows.length`.
+- The list sets the document's delegate when Add or Open shows a site. A document opened without that delegate does not reload the list after a save, an upload, or a delete.
+- The UI specs snapshot this database, reset only `io.bithead.websites`, and restore the snapshot. They remove `public/s/<short-name>/` directories they claim. `public/s/index.html` stays.
 
 ## Open
 

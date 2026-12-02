@@ -319,6 +319,10 @@ await named(win, "button", "make-components").click();
 `bootBOSS` waits on `os.isLoaded()` — the OS's own readiness signal — rather
 than on a timeout.
 
+A helper can `import` and `export`. `import.meta` is not available there:
+Playwright loads the file outside a module. Resolve a path from the working
+directory.
+
 Opening an app with `os.openApplication` instead of clicking its desktop icon
 keeps a test focused on what it is verifying rather than on how the app was
 launched.
