@@ -345,12 +345,12 @@ The upload sends the zip as the `file` field. A 413 from nginx is the zip over 8
 
 | Module | Layer | Holds |
 |---|---|---|
-| `lib/exception.py` | rules | `ValidationError`, `RecordNotFound` |
+| `lib/exception.py` | rules | `ValidationError`, `RecordNotFound`, `Forbidden` |
 | `lib/link.py` | rules | `rewrite_root_relative` |
 | `lib/publish.py` | rules | accept a zip, build the tree, swap the directory |
 | `lib/website.py` | rules | list, create, rename, delete, the name rules |
 
-Order: `exception.py`, then `link.py`, then `publish.py`, then `website.py`. `__init__.py` re-exports each with `*`. `db.py` and `model.py` stay where they are.
+Order: `exception.py`, then `link.py`, then `publish.py`, then `website.py`. `__init__.py` re-exports each with `*`. `db.py` and `model.py` stay where they are. `publish_website` is the call the route makes. It lives in `website.py` and calls `_accept`, so `publish.py` does not import `website.py`.
 
 ## Stage 7 — Models
 
