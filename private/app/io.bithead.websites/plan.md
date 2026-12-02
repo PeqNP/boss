@@ -267,7 +267,7 @@ CREATE INDEX websites_user_id ON websites (user_id);
 - describe: a zip whose only top-level entry is a folder, plus `__MACOSX` and `.DS_Store`. it: that folder's contents are the site root, and those two names are not published.
 - describe: a zip with no `index.html` at the site root. it: is refused.
 - describe: a path that escapes the site directory, an absolute path, or a symbolic link. it: each is refused and nothing is published.
-- describe: a zip over 64 MB, an unpacked tree over 256 MB, or more than 10,000 files. it: each is refused.
+- describe: a zip over 8 MB, an unpacked tree over 256 MB, or more than 10,000 files. it: each is refused.
 
 ### `test_link_rewrite`
 
@@ -298,30 +298,13 @@ private/app/io.bithead.websites/
   model.py       Website, WebsiteCreate, WebsiteUpdate
   db.py          schema, every SQL statement
   lib.py         the rules, until Stage 6
-private/nginx.conf
-private/dev-nginx.conf
 ```
 
 The service joins `get_config().boss_path` with `public/s`. `public/s/index.html` is already in the tree. `.gitignore` ignores every other path under `public/s/`.
 
 nginx already serves that directory: `root` is `<boss_path>/public`, `index` is `index.html`, and `location /` uses `try_files`. A file that is there is served with no sandbox header. A path that is not a file falls through to Vapor and is a 404. There is no `/s/` alias and no `websites_path`.
 
-Both conf files gain one location. It is a longer prefix than `location /api`, so the zip can pass the 8m body limit. Production's `/api` read timeout is 10s, so this location waits 5m.
-
-```nginx
-# The zip is larger than the 8m limit on /api, and production waits 10s.
-location /api/io.bithead.websites/ {
-    client_max_body_size 64m;
-    proxy_pass http://127.0.0.1:8082;
-    proxy_pass_header Server;
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_connect_timeout 3s;
-    proxy_read_timeout 5m;
-}
-```
+`location /api` keeps `client_max_body_size 8m`. Production's `proxy_read_timeout` on that location is 3m, so Python can unpack an 8 MB zip into at most 256 MB and 10,000 files and rewrite its HTML and CSS before nginx stops waiting. Development already waits 5m.
 
 `lib` rules:
 
@@ -354,7 +337,7 @@ Replace each Stage 1 stub with the live call. Done when the Stage 3 tests pass a
 | `DELETE …/website/{websiteId}` | `Website.delete` |
 | `POST …/upload` | `Website.upload`, via `os.network.upload` |
 
-The upload sends the zip as the `file` field. A 413 from nginx is the zip over 64 MB at the proxy, and the window shows it as a refusal.
+The upload sends the zip as the `file` field. A 413 from nginx is the zip over 8 MB at the proxy, and the window shows it as a refusal.
 
 ## Stage 6 — Grouping
 
