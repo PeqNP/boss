@@ -1,0 +1,28 @@
+{
+    "boss": {
+        "version": "1.0.0"
+    },
+    "application": {
+        "bundleId": "io.bithead.websites",
+        "name": "Websites",
+        "version": "1.0.0",
+        "system": false,
+        "icon": "icon.svg",
+        "main": "Application",
+        "scheme": "websites",
+        "author": "Eric Chamberlain",
+        "copyright": "2026 Bithead LLC. All rights reserved.",
+        "secure": true,
+        "quitAutomatically": true
+    },
+    "controllers": {
+        "Application": {},
+        "About": {
+            "modal": true
+        },
+        "Websites": {
+            "singleton": true
+        },
+        "Website": {}
+    }
+}

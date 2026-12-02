@@ -1,0 +1,336 @@
+<div class="ui-window">
+  <script type="text/javascript">
+    function $(this.id)(view, win) {
+
+      let websiteId = null;
+      let shortName = "";
+      let savedName = "";
+      let refusal = "";
+
+      this.document = new UIDocument(
+        "Permanently delete this website and its files?",
+        null
+      );
+
+      let delegate = protocol(
+        "WebsiteDelegate", this, "delegate",
+        [
+          /**
+           * @param {object} website - The saved website.
+           */
+          "didSaveWebsite",
+          /**
+           * Called when the website was deleted.
+           */
+          "didDeleteWebsite"
+        ]
+      );
+
+      /**
+       * Returns the Stage 1 stand-in for the service.
+       *
+       * @returns {object}
+       */
+      function store() {
+        return os.application("$(app.bundleId)").proxy;
+      }
+
+      /**
+       * Shows or hides Delete and Upload, in the row and in the File menu.
+       *
+       * The menu is generated from every button, including one that is hidden,
+       * so the option has to follow the button.
+       *
+       * @param {string} buttonName
+       * @param {string} label
+       * @param {boolean} shown
+       */
+      function setControlShown(buttonName, label, shown) {
+        const button = win.button(buttonName);
+        if (!isEmpty(button)) {
+          button.hidden = !shown;
+        }
+        const upload = win.button("upload-btn");
+        if (isEmpty(upload)) {
+          return;
+        }
+        const onclick = upload.getAttribute("onclick");
+        const options = document.querySelectorAll("select[name='file-menu'] option");
+        let select = null;
+        for (let i = 0; i < options.length; i++) {
+          if (options[i].getAttribute("onclick") === onclick) {
+            select = options[i].parentElement;
+            break;
+          }
+        }
+        if (isEmpty(select)) {
+          return;
+        }
+        for (let i = 0; i < select.options.length; i++) {
+          const option = select.options[i];
+          if (option.textContent.trim() !== label) {
+            continue;
+          }
+          option.disabled = !shown;
+          option.hidden = !shown;
+          if (!isEmpty(option.ui)) {
+            option.ui.hidden = !shown;
+          }
+        }
+      }
+
+      /**
+       * Shows the refusal and none of the form. This is not a new site.
+       *
+       * @param {string} message
+       */
+      function presentRefusal(message) {
+        refusal = message;
+        win.showMessage(message, { error: true });
+        win.fieldset("details").hidden = true;
+        win.fieldset("address").hidden = true;
+        win.fieldset("files").hidden = true;
+        setControlShown("delete-btn", "Delete", false);
+        setControlShown("upload-btn", "Upload", false);
+      }
+
+      /**
+       * Shows the fields for a site that has not been saved.
+       */
+      function presentDraft() {
+        win.setTitle("Website");
+        win.div("short-name-field").hidden = false;
+        win.div("short-name-ro").hidden = true;
+        win.fieldset("address").hidden = true;
+        win.fieldset("files").hidden = true;
+        setControlShown("delete-btn", "Delete", false);
+        setControlShown("upload-btn", "Upload", false);
+      }
+
+      /**
+       * Shows a saved site, with its short name fixed.
+       *
+       * @param {object} website
+       */
+      function presentRecord(website) {
+        websiteId = website.id;
+        shortName = website.shortName;
+        savedName = website.name;
+        win.setTitle(website.name);
+        win.input("name").value = website.name;
+        win.div("short-name-field").hidden = true;
+        win.div("short-name-ro").hidden = false;
+        win.span("short-name-text").textContent = website.shortName;
+        win.fieldset("address").hidden = false;
+        win.fieldset("files").hidden = false;
+        win.span("public-url").textContent = location.origin + website.publicPath;
+        win.span("published").textContent = isEmpty(website.publishedAt)
+          ? "Not published"
+          : website.publishedAt;
+        setControlShown("delete-btn", "Delete", true);
+        setControlShown("upload-btn", "Upload", true);
+      }
+
+      /**
+       * Writes the display name, and the short name while creating.
+       *
+       * @returns {boolean} `true` when a site was written
+       */
+      function save() {
+        if (!isEmpty(refusal)) {
+          win.showMessage(refusal, { error: true });
+          return false;
+        }
+        const name = win.input("name").value.trim();
+        if (isEmpty(name)) {
+          win.showMessage("Please provide a name.", { error: true });
+          return false;
+        }
+        if (name.length > 80) {
+          win.showMessage("A name can be at most 80 characters.", { error: true });
+          return false;
+        }
+        const creating = isEmpty(websiteId);
+        if (creating) {
+          shortName = win.input("short-name").value.trim();
+          const shaped = shortName.length <= 40 && /^[a-z]+(-[a-z]+)*$/.test(shortName);
+          if (!shaped) {
+            win.showMessage("Use lowercase letters and single hyphens, up to 40 characters.", { error: true });
+            return false;
+          }
+          if (store().shortNameTaken(shortName)) {
+            win.showMessage("That short name is already in use.", { error: true });
+            return false;
+          }
+          websiteId = store().takeWebsiteId();
+        }
+        const website = {
+          id: websiteId,
+          name: name,
+          shortName: shortName,
+          publicPath: "/s/" + shortName + "/",
+          publishedAt: creating ? null : store().websiteFor(websiteId).publishedAt
+        };
+        store().saveWebsite(website);
+        presentRecord(website);
+        delegate.didSaveWebsite(website);
+        return true;
+      }
+      this.save = save;
+
+      /**
+       * Removes the site. The window has already asked.
+       */
+      async function _delete() {
+        if (!isEmpty(refusal) || isEmpty(websiteId)) {
+          return;
+        }
+        store().removeWebsite(websiteId);
+        delegate.didDeleteWebsite();
+        win.close();
+      }
+      this.delete = _delete;
+
+      /**
+       * Closes. The window has already asked when the form is dirty.
+       */
+      function cancel() {
+        win.close();
+      }
+      this.cancel = cancel;
+
+      /**
+       * Publishes the chosen zip.
+       *
+       * The published time becomes the fixture time. A missing file is told
+       * and nothing is stored.
+       */
+      async function upload() {
+        if (!isEmpty(refusal) || isEmpty(websiteId)) {
+          return;
+        }
+        const chosen = win.input("zip").files;
+        if (isEmpty(chosen) || chosen.length === 0) {
+          win.showMessage("Choose a zip file.", { error: true });
+          return;
+        }
+        const website = store().websiteFor(websiteId);
+        website.publishedAt = "2026-12-01T15:00:00Z";
+        store().saveWebsite(website);
+        win.span("published").textContent = website.publishedAt;
+        win.input("zip").value = "";
+        delegate.didSaveWebsite(website);
+        win.showMessage("Uploaded");
+      }
+      this.upload = os.ui.mutex(upload);
+
+      /**
+       * @param {number} _websiteId - Id of the site to open
+       */
+      function configure(_websiteId) {
+        const id = parseInt(_websiteId, 10);
+        if (!isNumeric(id)) {
+          return;
+        }
+        websiteId = id;
+      }
+      this.configure = configure;
+
+      /**
+       * Fills the form from the fixture, or leaves it ready to create.
+       */
+      function viewDidLoad() {
+        if (os.isGuestUser(os.user)) {
+          presentRefusal("Sign in to manage websites.");
+          return;
+        }
+        if (isEmpty(websiteId)) {
+          this.document.creating = true;
+          presentDraft();
+          return;
+        }
+        const website = store().websiteFor(websiteId);
+        if (isEmpty(website)) {
+          presentRefusal("That website was not found.");
+          return;
+        }
+        presentRecord(website);
+      }
+      this.viewDidLoad = viewDidLoad;
+
+      /**
+       * Focuses the name, and keeps a chosen zip from counting as an edit.
+       *
+       * The OS marks every input dirty, including the file input. That choice
+       * is not a change to the name.
+       */
+      function viewDidAppear() {
+        win.input("zip").onchange = function() {
+          win.setDirty(win.input("name").value.trim() !== savedName);
+        };
+        if (isEmpty(refusal)) {
+          win.input("name").focus();
+        }
+      }
+      this.viewDidAppear = viewDidAppear;
+    }
+  </script>
+
+  <div class="top">
+    <div class="close-button"></div>
+    <div class="title"><span>Website</span></div>
+    <div class="zoom-button"></div>
+  </div>
+
+  <div class="container vbox gap-20" style="width: 480px;">
+    <fieldset name="details">
+      <legend>Details</legend>
+      <div class="vbox gap-10">
+        <div class="text-field">
+          <label for="name">Name</label>
+          <input type="text" name="name" autocomplete="new-password">
+        </div>
+        <div class="text-field" name="short-name-field">
+          <label for="short-name">Short name</label>
+          <input type="text" name="short-name" autocomplete="new-password">
+        </div>
+        <div class="read-only" name="short-name-ro" hidden>
+          <label>Short name</label>
+          <span name="short-name-text"></span>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset name="address" hidden>
+      <legend>Address</legend>
+      <div class="vbox gap-10 wider-labels">
+        <div class="read-only">
+          <label>Public URL</label>
+          <span name="public-url"></span>
+        </div>
+        <div class="read-only">
+          <label>Published</label>
+          <span name="published"></span>
+        </div>
+      </div>
+    </fieldset>
+
+    <fieldset name="files" hidden>
+      <legend>Files</legend>
+      <div class="vbox gap-10">
+        <div class="text-field">
+          <label for="zip">Zip</label>
+          <input type="file" name="zip" accept=".zip,application/zip">
+        </div>
+        <p>The zip replaces the whole site.</p>
+      </div>
+    </fieldset>
+
+    <div class="controls">
+      <button class="primary" doc-action="cancel">Cancel</button>
+      <button name="delete-btn" class="primary" doc-action="delete">Delete</button>
+      <button name="upload-btn" class="primary" onclick="$(this.controller).upload();">Upload</button>
+      <button class="default" doc-action="save">Save</button>
+    </div>
+  </div>
+</div>

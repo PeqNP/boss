@@ -1,0 +1,108 @@
+<div class="ui-window">
+  <script type="text/javascript">
+    function $(this.id)(view, win) {
+
+      // WebsiteDelegate
+      let websiteDelegate = {
+        didSaveWebsite: refresh,
+        didDeleteWebsite: refresh
+      };
+
+      /**
+       * Returns the list label for one site.
+       *
+       * @param {object} website
+       * @returns {string}
+       */
+      function rowLabel(website) {
+        const state = isEmpty(website.publishedAt) ? "not published" : "published";
+        return website.name + " (" + website.shortName + ") — " + state;
+      }
+
+      /**
+       * Paints the signed-in account's sites.
+       */
+      function refresh() {
+        const list = win.select("websites").ui;
+        const rows = os.application("$(app.bundleId)").proxy.listWebsites().map(function(website) {
+          return { id: String(website.id), name: rowLabel(website) };
+        });
+        list.addNewOptions(rows);
+        // A single-select list reports a selection even when it has no rows.
+        win.button("open").disabled = rows.length === 0;
+      }
+
+      /**
+       * Opens a blank site.
+       */
+      async function add() {
+        const site = await $(app.controller).loadController("Website");
+        site.ui.show(function(ctrl) {
+          ctrl.delegate = websiteDelegate;
+        });
+      }
+      this.add = add;
+
+      /**
+       * Opens the selected site.
+       */
+      async function open() {
+        const value = win.select("websites").ui.selectedValue();
+        if (isEmpty(value)) {
+          return;
+        }
+        const site = await $(app.controller).loadController("Website");
+        site.ui.show(function(ctrl) {
+          ctrl.configure(parseInt(value, 10));
+          ctrl.delegate = websiteDelegate;
+        });
+      }
+      this.open = open;
+
+      /**
+       * Loads the fixture and wires the list.
+       */
+      function viewDidLoad() {
+        const list = win.select("websites").ui;
+        list.delegate = {
+          didSelectListBoxOption: function() {
+            win.button("open").disabled = false;
+          },
+          didDeselectListBoxOption: function() {
+            win.button("open").disabled = isEmpty(list.selectedValue());
+          },
+          didRemoveAllOptions: function() {
+            win.button("open").disabled = true;
+          }
+        };
+        list.setDefaultAction(open);
+        refresh();
+      }
+      this.viewDidLoad = viewDidLoad;
+
+      this.didHitEnter = open;
+    }
+  </script>
+
+  <div class="top">
+    <div class="close-button"></div>
+    <div class="title"><span>Websites</span></div>
+    <div class="zoom-button"></div>
+  </div>
+
+  <div class="container vbox gap-10" style="width: 420px;">
+    <div class="hbox gap-10">
+      <div class="ui-list-box" style="width: 300px; height: 220px;">
+        <select name="websites"></select>
+      </div>
+      <div class="controls-right separated">
+        <div class="vbox gap-10">
+          <button class="primary" onclick="$(this.controller).add();">Add</button>
+        </div>
+        <div class="vbox gap-10">
+          <button name="open" class="default" disabled onclick="$(this.controller).open();">Open</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

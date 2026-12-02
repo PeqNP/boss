@@ -923,19 +923,11 @@ a port is nginx's ordinary shape: a master forks workers that inherit the
 socket. Unrelated listeners on one port is the fault, and `bin/services` is
 what tells them apart.
 
-Restart the service whose source you changed, tracking your own edits — see
-*After changing code* below for which change reaches which service.
-
-These three are the only way a service starts. A substitute — a static file
-server, a stub backend, a side harness — answers with something other than the
-code under test, so a service that stays unreachable is worth saying so and
-stopping.
-
-```bash
-private/start
-private/restart
-private/stop
-```
+A change in Python or Swift is restarted with `bin/restart`. Which flag, and
+which edit needs none, is *After changing code* below. A check that signs in,
+and a service that answers 502, is *Restarting a service* below. A substitute
+— a static file server, a stub backend, a side harness — answers with
+something other than the code under test.
 
 ### Reading a service's log
 
@@ -985,53 +977,28 @@ What was changed decides whether anything needs restarting:
 
 | Changed | What to do |
 |---|---|
-| `public/**` — OS JavaScript, CSS, controllers | Nothing. Reload the page, or just re-run the UI tests; each one loads the page fresh. |
-| `private/**` — Python services | Restart Python. |
+| `public/**` — OS JavaScript, CSS, controllers | Nothing. Reload the page, or re-run the UI tests. Each one loads the page fresh. |
+| `private/**` — Python services | `bin/restart` |
 | `private/nginx.conf`, `private/dev-nginx.conf` | Copy into the live nginx include and reload nginx. Python does not pick this up. |
-| `server/**` — Swift web server | Build and start Swift, then restart Python. |
+| `server/**` — Swift web server | `bin/restart --swift` |
 
-Restart what the change touched, and leave the rest running — between tests,
-between prompts, all session. The signal to restart is having edited the source
-yourself. A service that answered a minute ago is serving the same code until
-somebody changes it.
+A change in Python or in Swift has to be restarted before that edit is what
+answers. `bin/restart` restarts Python. `bin/restart --swift` restarts Swift
+and then Python. Omit `--swift` when the edit is only in Python. Leave a
+service running when its source was not part of the edit. A service that
+answered a minute ago is still serving the code from before the edit until
+that restart.
 
-**Python** — also start it when 8082 is quiet. Restart it yourself; do not
-wait. Activate the virtualenv first; the start script calls `python3`:
+An HTML controller is the page reload in the table above. nginx serves it
+from `public/`. When that window requires a signed-in account, the services
+are up first, as in *Restarting a service*.
 
-```bash
-source ~/.venv/bin/activate
-./private/restart
-```
-
-`private/restart` finishes by running `bin/services`, which reports what holds
+`bin/restart` runs `private/restart`, which runs `bin/check-db --fix` before
+anything starts, so a database that has fallen behind its schema is rebuilt
+while nothing is serving from it. It says which databases it rebuilt and what
+they were missing. See [`python.md` § Schema drift](python.md#schema-drift).
+`bin/restart` finishes by running `bin/services`, which reports what holds
 each port.
-
-`private/restart` runs `bin/check-db --fix` before anything starts, so a
-database that has fallen behind its schema is rebuilt while nothing is serving
-from it. It says which databases it rebuilt and what they were missing. See
-[`python.md` § Schema drift](python.md#schema-drift).
-
-**Swift** — also start it when nothing is listening on 8081. Build from
-`server/web`, and run from there too: Vapor resolves `Resources/` and
-`Public/` against the working directory.
-
-```bash
-cd server/web
-swift build
-nohup .build/debug/boss serve > /tmp/boss-vapor.log 2>&1 &
-cd ../.. && ./bin/services           # confirm it is up
-tail /tmp/boss-vapor.log             # "Server started on http://0.0.0.0:8081"
-```
-
-Skip the build when no `.swift` file is newer than the binary:
-
-```bash
-find server -name "*.swift" -newer server/web/.build/debug/boss
-```
-
-**Restarting Swift means restarting Python too**, because the Python service
-registers itself with Swift as it starts. Restarting Python alone leaves Swift
-untouched.
 
 The ports: nginx serves 443 and 8080, proxying `/api` to Python on 8082 and
 everything else to Vapor on 8081. A 502 from `https://localhost` means Vapor is
@@ -1193,13 +1160,22 @@ echo '{"tool_name":"Bash","tool_input":{"command":"npx playwright test"}}' \
 ### Restarting a service
 
 ```bash
-bin/restart            # Python
+bin/restart            # Python, when only Python changed
 bin/restart --swift    # Swift, then Python
 ```
 
 Python reads a session Swift minted. Restarting Swift alone leaves Python
 rejecting every token Swift issues, and every route answers "Please sign in
-before accessing this resource".
+before accessing this resource". `bin/restart --swift` restarts Python after
+Swift, so the tokens Python accepts are the ones Swift just minted. Omit
+`--swift` when the edit is only in Python.
+
+A check that signs in needs both services up before the page loads. Run
+`bin/services`. If 8081 is quiet, run `bin/restart --swift`. If only 8082 is
+quiet, run `bin/restart`. Then load the page. Signing in opens a notification
+socket to Swift. A 502 on that socket, or on `/debug/sign-in`, means the
+service is stopped: run the same restart and load the page again. Leave the
+heartbeat and the socket alone.
 
 ### Minting a session after granting a licence or a role
 

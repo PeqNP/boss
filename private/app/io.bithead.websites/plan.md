@@ -15,7 +15,7 @@ Derived from [`description.md`](/public/boss/app/io.bithead.websites/description
 - **Site root:** `websites_path` in `~/.boss/config`. A site's files are `<websites_path>/<short-name>/`. Same shape as `media_path`: required by `get_config()`, present in `private/config` and `private/dev-config`.
 - **Reference apps:** `io.bithead.boss` for a route scoped by the signed-in user id. Scheduler for a document window. The `/media` location is the reason a site is not stored there: that location sends `Content-Security-Policy: sandbox`.
 
-`application.json` (Stage 1): `main` is `Application`, `secure` is true, `quitAutomatically` is true, `scheme` is `websites`, `icon` is `icon.svg`. Controllers: `Application`, `Websites` (`singleton`), `Website`. `installed.json` gains the same name, icon, and scheme.
+`application.json` (Stage 1): `main` is `Application`, `secure` is true, `quitAutomatically` is true, `scheme` is `websites`, `icon` is `icon.svg`. Controllers: `Application`, `Websites` (`singleton`), `Website`, `About` (`modal`). `installed.json` gains the same name, icon, and scheme.
 
 ## Roles & Access
 
@@ -84,13 +84,17 @@ const websites = [
 ];
 ```
 
-### Application
+### 1.1 Controllers
+
+#### `Application`
 
 Audience: Owner and Guest. File: `controller/Application.html`.
 
-The menu is the application menu: About, Quit Websites. No hand-written File menu. `applicationDidStart` opens `Websites` when the user is signed in. A guest opens nothing here. `userDidSignIn` opens `Websites`.
+The menu is the application menu: About, Quit Websites. No hand-written File menu. `applicationDidStart` opens `Websites` when the user is signed in. A guest opens nothing here, and is shown the OS sign-in. `userDidSignIn` opens `Websites`.
 
-### Websites
+For this stage the fixture lives on the application controller, so a site saved in the session is the one Open loads. Stage 5 replaces that holder with `GET …/website`.
+
+#### `Websites`
 
 Audience: Owner. Not a document. List-model layout, width 420. The list is on the left, `controls-right separated` on the right.
 
@@ -110,7 +114,7 @@ GET /api/io.bithead.websites/user/{userId}/website -> Website[]
 
 Stage 1 paints `websites` and does not call the network. The list reloads when a `Website` save or delete tells it to.
 
-### Website
+#### `Website`
 
 Audience: Owner. Document. Width 480. One `div.controls`, the last child of `div.container`.
 
@@ -173,6 +177,10 @@ POST /api/io.bithead.websites/user/{userId}/website/{websiteId}/upload -> Websit
 ```
 
 Stage 1 uses the fixture. Save of a new site returns the fixture's first row with the typed name and short name, `publishedAt` null, and keeps the window open. Save of an existing site returns that row with the typed name. Upload returns it with `publishedAt` set to `2026-12-01T15:00:00Z`. Delete tells the list and closes.
+
+#### `About`
+
+Audience: Owner and Guest. Modal. Not a document. About in the application menu opens it. The title is About Websites. The body is the one-sentence description of the app, and the copyright. Close is the only button.
 
 ## Stage 2 — Data Model
 

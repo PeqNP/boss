@@ -167,8 +167,7 @@ the year's completed epics from Jira, one operator at a time. Released Work list
 
 ## Running it
 
-- Python is `bin/restart` when `private/**` changed or 8082 is quiet. Never stand
-  up a substitute. See `shared.md` § Running and Validating Locally.
+- Restart and a signed-in check are `shared.md` § Restarting a service.
 - Syntax-check the private module before asking for a restart:
   `source ~/.venv/bin/activate && python3 private/app/io.bithead.lean-visualizer/__init__.py`.
 - `index.html` is retired. Do not add a path, a flag, or an open route so that it keeps working.

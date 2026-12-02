@@ -1,0 +1,30 @@
+<div class="ui-modal">
+  <script type="text/javascript">
+    function $(this.id)(view) {
+
+      /**
+       * Closes About.
+       */
+      function close() {
+        view.ui.close();
+      }
+      this.close = close;
+
+      this.didHitEnter = close;
+    }
+  </script>
+
+  <div class="title">About Websites</div>
+
+  <div class="container vbox gap-10" style="width: 320px;">
+    <h1><img src="$(app.resourcePath)/icon.svg" width="26" height="26"> Websites</h1>
+    <p>
+      A signed-in BOSS account publishes a stand-alone website from a zip, and
+      nginx serves it at /s/&lt;short-name&gt;/ with no BOSS on the page.
+    </p>
+    <p>2026 Bithead LLC. All rights reserved.</p>
+    <div class="controls">
+      <button class="default" onclick="$(this.controller).close();">Close</button>
+    </div>
+  </div>
+</div>
