@@ -12,8 +12,8 @@ Derived from [`description.md`](/public/boss/app/io.bithead.websites/description
 - **Test file:** `private/tests/test_websites.py`
 - **Database:** `<db_path>/websites.sqlite3`
 - **Backend:** Python (FastAPI, SQLite). One service. No Swift surface. The published files are static and nginx serves them. The visitor never hits this service.
-- **Site root:** `websites_path` in `~/.boss/config`. A site's files are `<websites_path>/<short-name>/`. Same shape as `media_path`: required by `get_config()`, present in `private/config` and `private/dev-config`.
-- **Reference apps:** `io.bithead.boss` for a route scoped by the signed-in user id. Scheduler for a document window. The `/media` location is the reason a site is not stored there: that location sends `Content-Security-Policy: sandbox`.
+- **Site root:** `<boss_path>/public/s/<short-name>/`. `boss_path` is the checkout, and nginx `root` is already `<boss_path>/public`, so `/s/<short-name>/` is that directory. No new config key. `public/s/index.html` is a blank page, and it is the only tracked file under `public/s/`. `/media` sends `Content-Security-Policy: sandbox`, so a site is not stored there.
+- **Reference apps:** `io.bithead.boss` for a route scoped by the signed-in user id. Scheduler for a document window.
 
 `application.json` (Stage 1): `main` is `Application`, `secure` is true, `quitAutomatically` is true, `scheme` is `websites`, `icon` is `icon.svg`. Controllers: `Application`, `Websites` (`singleton`), `Website`, `About` (`modal`). `installed.json` gains the same name, icon, and scheme.
 
@@ -248,13 +248,13 @@ CREATE INDEX websites_user_id ON websites (user_id);
 
 ### `test_create_and_rename`
 
-- describe: a new site. it: `publishedAt` is null and `<websites_path>/<short-name>/` does not exist.
+- describe: a new site. it: `publishedAt` is null and `public/s/<short-name>/` does not exist.
 - describe: a rename. it: the display name changes, the short name and the directory name stay, and `publicPath` stays.
 
 ### `test_delete`
 
 - describe: a site that has never been published. it: the row is gone.
-- describe: a published site. it: the row and `<websites_path>/<short-name>/` are both gone.
+- describe: a published site. it: the row and `public/s/<short-name>/` are both gone.
 - describe: a published site whose directory is already gone. it: the row is still removed.
 
 ### `test_upload_replaces`
@@ -298,37 +298,22 @@ private/app/io.bithead.websites/
   model.py       Website, WebsiteCreate, WebsiteUpdate
   db.py          schema, every SQL statement
   lib.py         the rules, until Stage 6
-private/lib/__init__.py
-                 Config.websites_path, read like media_path
-private/config
-                 websites_path: /home/ubuntu/websites
-private/dev-config
-                 websites_path: /root/websites
 private/nginx.conf
 private/dev-nginx.conf
 ```
 
-The nginx alias is the same directory as that machine's `websites_path`. `private/nginx.conf` aliases `/home/ubuntu/websites/`. `private/dev-nginx.conf` aliases `/Users/ericchamberlain/.boss/websites/`, beside its media alias. The live `~/.boss/config` gains the same key before the service will start.
+The service joins `get_config().boss_path` with `public/s`. `public/s/index.html` is already in the tree. `.gitignore` ignores every other path under `public/s/`.
 
-Both conf files gain, ahead of `location /`:
+nginx already serves that directory: `root` is `<boss_path>/public`, `index` is `index.html`, and `location /` uses `try_files`. A file that is there is served with no sandbox header. A path that is not a file falls through to Vapor and is a 404. There is no `/s/` alias and no `websites_path`.
+
+Both conf files gain one location. It is a longer prefix than `location /api`, so the zip can pass the 8m body limit. Production's `/api` read timeout is 10s, so this location waits 5m.
 
 ```nginx
-# A segment that starts with "." is a leftover staging name. Never serve it.
-location ~ ^/s/\. {
-    deny all;
-}
-
-# Stand-alone sites. No sandbox CSP: that header disables a site's scripts.
-location /s/ {
-    alias <websites_path>/;
-    index index.html;
-    autoindex off;
-}
-
-# The zip is larger than the 8m limit on /api.
+# The zip is larger than the 8m limit on /api, and production waits 10s.
 location /api/io.bithead.websites/ {
     client_max_body_size 64m;
     proxy_pass http://127.0.0.1:8082;
+    proxy_pass_header Server;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -350,7 +335,7 @@ location /api/io.bithead.websites/ {
 
 Short name matches `^[a-z]+(-[a-z]+)*$` and is 1 to 40 characters. The display name is trimmed and is 1 to 80 characters.
 
-`publish_website` builds the tree under `<sandbox_path>/io.bithead.websites/staging/` and only then puts it at `<websites_path>/<short-name>/`. The previous directory keeps serving until the new directory occupies that name. A refusal deletes the staging tree and leaves the live directory and `published_at` alone. `__MACOSX` and `.DS_Store` are skipped. One top-level folder, with nothing else after that skip, is the site root. The site root must contain `index.html`. A path that escapes the tree, an absolute path, or a symlink refuses the zip. HTML and CSS are decoded as UTF-8. The rewrite touches URL attributes (`href`, `src`, `action`, `poster`, `srcset`), a `style` attribute, CSS `url()`, and CSS `@import`. It does not read a `<script>` body or a `.js` file.
+`publish_website` builds the tree under `<sandbox_path>/io.bithead.websites/staging/` and only then puts it at `<boss_path>/public/s/<short-name>/`. Staging stays out of `public/s`, so a half-built tree is not on `/s/`. The previous directory keeps serving until the new directory occupies that name. A refusal deletes the staging tree and leaves the live directory and `published_at` alone. `__MACOSX` and `.DS_Store` are skipped. One top-level folder, with nothing else after that skip, is the site root. The site root must contain `index.html`. A path that escapes the tree, an absolute path, or a symlink refuses the zip. HTML and CSS are decoded as UTF-8. The rewrite touches URL attributes (`href`, `src`, `action`, `poster`, `srcset`), a `style` attribute, CSS `url()`, and CSS `@import`. It does not read a `<script>` body or a `.js` file.
 
 `delete_website` removes the directory and then the row. A missing directory still removes the row. A directory that cannot be removed leaves the row.
 
