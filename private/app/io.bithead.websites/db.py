@@ -9,7 +9,8 @@ import logging
 import os
 import sqlite3
 
-from typing import Optional
+from pydantic import BaseModel
+from typing import List, Optional
 
 from lib import get_config
 
@@ -47,6 +48,120 @@ def get_conn() -> sqlite3.Connection:
     The caller closes it, in a finally.
     """
     return sqlite3.connect(get_db_path())
+
+
+class WebsiteRow(BaseModel):
+    """One stored site, spelled as the columns are."""
+
+    id: int
+    user_id: int
+    name: str
+    short_name: str
+    published_at: Optional[str]
+    created_at: str
+
+
+def _query(sql: str, params: tuple) -> List[WebsiteRow]:
+    conn = get_conn()
+    try:
+        conn.row_factory = sqlite3.Row
+        found = conn.execute(sql, params).fetchall()
+        return [WebsiteRow(**dict(row)) for row in found]
+    finally:
+        conn.close()
+
+
+def websites_for_user(user_id: int) -> List[WebsiteRow]:
+    """Every site one account owns, by display name."""
+    return _query(
+        "SELECT id, user_id, name, short_name, published_at, created_at"
+        " FROM websites WHERE user_id = ? ORDER BY name, id",
+        (user_id,)
+    )
+
+
+def find_website(user_id: int, website_id: int) -> Optional[WebsiteRow]:
+    """One site owned by that account, or None."""
+    found = _query(
+        "SELECT id, user_id, name, short_name, published_at, created_at"
+        " FROM websites WHERE user_id = ? AND id = ?",
+        (user_id, website_id)
+    )
+    if len(found) == 0:
+        return None
+    return found[0]
+
+
+def insert_website(
+    user_id: int,
+    name: str,
+    short_name: str,
+    created_at: str
+) -> Optional[WebsiteRow]:
+    """Insert a site. None when the short name is already taken."""
+    conn = get_conn()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO websites"
+            " (user_id, name, short_name, published_at, created_at)"
+            " VALUES (?, ?, ?, NULL, ?)",
+            (user_id, name, short_name, created_at)
+        )
+        conn.commit()
+        website_id = cursor.lastrowid
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return None
+    finally:
+        conn.close()
+    return find_website(user_id, website_id)
+
+
+def update_website_name(user_id: int, website_id: int, name: str) -> bool:
+    """Rename one owned site. False when that account has no such row."""
+    conn = get_conn()
+    try:
+        cursor = conn.execute(
+            "UPDATE websites SET name = ? WHERE user_id = ? AND id = ?",
+            (name, user_id, website_id)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def update_published_at(
+    user_id: int,
+    website_id: int,
+    published_at: str
+) -> bool:
+    """Record an accepted upload. False when the row is not owned."""
+    conn = get_conn()
+    try:
+        cursor = conn.execute(
+            "UPDATE websites SET published_at = ?"
+            " WHERE user_id = ? AND id = ?",
+            (published_at, user_id, website_id)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def delete_website_row(user_id: int, website_id: int) -> bool:
+    """Remove one owned row. False when that account has no such row."""
+    conn = get_conn()
+    try:
+        cursor = conn.execute(
+            "DELETE FROM websites WHERE user_id = ? AND id = ?",
+            (user_id, website_id)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
 
 
 def get_db_version(conn) -> Optional[tuple]:

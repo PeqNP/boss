@@ -43,7 +43,8 @@ LIMIT = 80
 # Whose constants are not ours to have an opinion about.
 STDLIB = {"logging", "os", "sys", "re", "json", "datetime", "string", "math",
           "decimal", "sqlite3", "asyncio", "io", "ast", "tokenize", "hashlib",
-          "secrets", "random", "csv", "time", "shutil", "subprocess"}
+          "secrets", "random", "csv", "time", "shutil", "subprocess", "stat",
+          "zipfile"}
 
 
 def open_paren(tokens, after_line, after_col):
