@@ -354,7 +354,9 @@ Order: `exception.py`, then `link.py`, then `publish.py`, then `website.py`. `__
 
 ## Stage 7 — Models
 
-One shape, so the table starts empty. Fill it if a second model grows the same fields.
+No two models declare the same fields. `Website` is the list row and the record. The windows read `id`, `name`, `shortName`, `publicPath`, and `publishedAt`, which are the fields it declares.
+
+`WebsiteCreate` is `{name, shortName}` and `WebsiteUpdate` is `{name}`. Both are subsets of `Website`, and both stay. A create body carries the name and the short name. A rename carries the name. The id, the public path, and the published time are the service's.
 
 | Models | Fields | Suggested name | Replace |
 |---|---|---|---|

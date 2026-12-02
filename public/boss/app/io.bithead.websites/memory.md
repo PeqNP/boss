@@ -1,6 +1,6 @@
 # Session Memory — Websites
 
-Stage 5 (the windows call the routes) is done. Stage 6 (group the rules) is done. Stage 7 (reconcile the models) is next. Two stages remain.
+Stage 7 (reconcile the models) is done. Stage 8 (UI tests) is next. One stage remains.
 
 ## Watch out for
 
@@ -9,6 +9,7 @@ Stage 5 (the windows call the routes) is done. Stage 6 (group the rules) is done
 - Choosing the zip marks the document dirty, because every `input` does. The file input's change handler is assigned in `viewDidAppear`, after the OS wraps the input, and it puts the flag back to whether the display name changed.
 - The list and the document call the routes. `configure` stores the id, and `viewDidLoad` loads the site. A controller change is a page reload. A Python change is live after `bin/restart`.
 - A rule lives in the module named for it: `exception.py`, `link.py`, `publish.py`, `website.py`. `lib/__init__.py` re-exports each with `*`. `publish_website` records `published_at` and calls `_accept`.
+- `Website` is the only response shape. `WebsiteCreate` is `{name, shortName}` and `WebsiteUpdate` is `{name}`. They stay subsets. A create carries the name and the short name. A rename carries the name.
 - Delete and Upload are in the markup from the start, then hidden until the first save. The File menu is generated once, so the option is hidden by matching the upload button's `onclick`.
 - `UIListBox.hasSelectedOption` reports a selection on a single-select list with no rows. `refresh` enables Open from `rows.length`.
 
