@@ -87,6 +87,8 @@ uitest/test-results/
 test-results/
 uitest/playwright-report/
 uitest/blob-report/
+# Playwright MCP writes its console log beside the working directory.
+.playwright-mcp/
 
 # Published stand-alone sites. The blank index stays so Git has the directory.
 /public/s/*
