@@ -302,7 +302,7 @@ private/app/io.bithead.websites/
 
 The service joins `get_config().boss_path` with `public/s`. `public/s/index.html` is already in the tree. `.gitignore` ignores every other path under `public/s/`.
 
-nginx already serves that directory: `root` is `<boss_path>/public`, `index` is `index.html`, and `location /` uses `try_files`. A file that is there is served with no sandbox header. A path that is not a file falls through to Vapor and is a 404. There is no `/s/` alias and no `websites_path`.
+nginx already serves that directory: `root` is `<boss_path>/public`, `index` is `index.html`, and `location /` uses `try_files`. A file that is there is served with no sandbox header. A path that is not a file falls through to Vapor, which answers 200 with a not-found error. There is no `/s/` alias and no `websites_path`.
 
 `location /api` keeps `client_max_body_size 8m`. Production's `proxy_read_timeout` on that location is 3m, so Python can unpack an 8 MB zip into at most 256 MB and 10,000 files and rewrite its HTML and CSS before nginx stops waiting. Development already waits 5m.
 

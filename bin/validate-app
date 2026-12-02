@@ -744,26 +744,30 @@ def _normalise_path(url, prefix):
 def _route_models(bundle):
     """Normalised `METHOD path` to the model that route returns.
 
-    `List[...]` routes are left out: `check_array_responses` already covers
-    reading a field off an array, and it reports the mistake more precisely.
+    `List[...]` routes are returned separately. `check_array_responses`
+    covers reading a field off an array, and a list route still has a
+    response model, so it is not reported as a route that declares none.
     """
     service = os.path.join(PRIVATE_DIR, bundle, "__init__.py")
     if not os.path.exists(service):
-        return "", {}
+        return "", {}, set()
     src = open(service).read()
     prefix_match = re.search(r'APIRouter\(prefix="([^"]+)"', src)
     prefix = prefix_match.group(1) if prefix_match is not None else ""
 
     routes = {}
+    lists = set()
     for match in ROUTE_DECORATOR.finditer(src):
+        path = re.sub(r"\{[^}]+\}", "{}", match.group(2))
+        key = f"{match.group(1)} {path}"
         if "response_model=List[" in match.group(3):
+            lists.add(key)
             continue
         model = RESPONSE_MODEL.search(match.group(3))
         if model is None:
             continue
-        path = re.sub(r"\{[^}]+\}", "{}", match.group(2))
-        routes[f"{match.group(1)} {path}"] = model.group(1)
-    return prefix, routes
+        routes[key] = model.group(1)
+    return prefix, routes, lists
 
 
 CALL_WITH_URL = re.compile(
@@ -812,7 +816,7 @@ def check_response_model_fields(bundle, report):
     question answerable.
     """
     models = _declared_models(bundle)
-    prefix, routes = _route_models(bundle)
+    prefix, routes, lists = _route_models(bundle)
     if not models or not routes:
         return
 
@@ -849,7 +853,12 @@ def check_response_model_fields(bundle, report):
             if prefix not in url:
                 continue
             path = _normalise_path(url, prefix)
-            model = routes.get(f"{method} {path}")
+            # `os.network.upload` is a POST. The route is registered as post.
+            http = "post" if method == "upload" else method
+            key = f"{http} {path}"
+            model = routes.get(key)
+            if key in lists:
+                continue
             if model is None or model not in models:
                 # `"/admin/job/" + jobId` hands over only the part before the
                 # quote, so the path is a prefix of the real one and matches no
@@ -858,7 +867,7 @@ def check_response_model_fields(bundle, report):
                 if quote != "`" and CONCATENATED.search(lines[i]):
                     assembled.add(f"{name}:{i + 1}")
                 else:
-                    unchecked.add(f"{method} {path}")
+                    unchecked.add(f"{http} {path}")
                 continue
 
             # The same window the array check uses: `response` is reused across

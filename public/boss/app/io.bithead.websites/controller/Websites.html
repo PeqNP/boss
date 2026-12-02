@@ -21,10 +21,22 @@
 
       /**
        * Paints the signed-in account's sites.
+       *
+       * Shows an error and leaves the list as it is when the request fails.
        */
-      function refresh() {
+      async function refresh() {
         const list = win.select("websites").ui;
-        const rows = os.application("$(app.bundleId)").proxy.listWebsites().map(function(website) {
+        let websites;
+        try {
+          websites = await os.network.get(
+            `/api/io.bithead.websites/user/${os.user.id}/website`
+          );
+        }
+        catch (error) {
+          os.ui.showError(error);
+          return;
+        }
+        const rows = websites.map(function(website) {
           return { id: String(website.id), name: rowLabel(website) };
         });
         list.addNewOptions(rows);
@@ -60,9 +72,9 @@
       this.open = open;
 
       /**
-       * Loads the fixture and wires the list.
+       * Loads the account's sites and wires the list.
        */
-      function viewDidLoad() {
+      async function viewDidLoad() {
         const list = win.select("websites").ui;
         list.delegate = {
           didSelectListBoxOption: function() {
@@ -76,7 +88,7 @@
           }
         };
         list.setDefaultAction(open);
-        refresh();
+        await refresh();
       }
       this.viewDidLoad = viewDidLoad;
 

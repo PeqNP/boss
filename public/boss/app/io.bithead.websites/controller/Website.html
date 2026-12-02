@@ -2,6 +2,9 @@
   <script type="text/javascript">
     function $(this.id)(view, win) {
 
+      // nginx answers 413 before the service sees a body over 8 MB.
+      const MAX_ZIP_BYTES = 8 * 1024 * 1024;
+
       let websiteId = null;
       let shortName = "";
       let savedName = "";
@@ -25,15 +28,6 @@
           "didDeleteWebsite"
         ]
       );
-
-      /**
-       * Returns the Stage 1 stand-in for the service.
-       *
-       * @returns {object}
-       */
-      function store() {
-        return os.application("$(app.bundleId)").proxy;
-      }
 
       /**
        * Shows or hides Delete and Upload, in the row and in the File menu.
@@ -134,9 +128,11 @@
       /**
        * Writes the display name, and the short name while creating.
        *
+       * Shows the route's message and writes nothing when the service refuses.
+       *
        * @returns {boolean} `true` when a site was written
        */
-      function save() {
+      async function save() {
         if (!isEmpty(refusal)) {
           win.showMessage(refusal, { error: true });
           return false;
@@ -151,27 +147,35 @@
           return false;
         }
         const creating = isEmpty(websiteId);
-        if (creating) {
-          shortName = win.input("short-name").value.trim();
-          const shaped = shortName.length <= 40 && /^[a-z]+(-[a-z]+)*$/.test(shortName);
-          if (!shaped) {
-            win.showMessage("Use lowercase letters and single hyphens, up to 40 characters.", { error: true });
-            return false;
+        let website;
+        try {
+          if (creating) {
+            shortName = win.input("short-name").value.trim();
+            const shaped = shortName.length <= 40
+              && /^[a-z]+(-[a-z]+)*$/.test(shortName);
+            if (!shaped) {
+              win.showMessage(
+                "Use lowercase letters and single hyphens, up to 40 characters.",
+                { error: true }
+              );
+              return false;
+            }
+            website = await os.network.post(
+              `/api/io.bithead.websites/user/${os.user.id}/website`,
+              { name: name, shortName: shortName }
+            );
           }
-          if (store().shortNameTaken(shortName)) {
-            win.showMessage("That short name is already in use.", { error: true });
-            return false;
+          else {
+            website = await os.network.put(
+              `/api/io.bithead.websites/user/${os.user.id}/website/${websiteId}`,
+              { name: name }
+            );
           }
-          websiteId = store().takeWebsiteId();
         }
-        const website = {
-          id: websiteId,
-          name: name,
-          shortName: shortName,
-          publicPath: "/s/" + shortName + "/",
-          publishedAt: creating ? null : store().websiteFor(websiteId).publishedAt
-        };
-        store().saveWebsite(website);
+        catch (error) {
+          win.showMessage(error.message, { error: true });
+          return false;
+        }
         presentRecord(website);
         delegate.didSaveWebsite(website);
         return true;
@@ -185,7 +189,15 @@
         if (!isEmpty(refusal) || isEmpty(websiteId)) {
           return;
         }
-        store().removeWebsite(websiteId);
+        try {
+          await os.network.delete(
+            `/api/io.bithead.websites/user/${os.user.id}/website/${websiteId}`
+          );
+        }
+        catch (error) {
+          win.showMessage(error.message, { error: true });
+          return;
+        }
         delegate.didDeleteWebsite();
         win.close();
       }
@@ -202,8 +214,9 @@
       /**
        * Publishes the chosen zip.
        *
-       * The published time becomes the fixture time. A missing file is told
-       * and nothing is stored.
+       * Shows the route's message and leaves the published time when the
+       * upload is refused. A zip over 8 MB is refused here: nginx answers
+       * 413 before the service sees the body.
        */
       async function upload() {
         if (!isEmpty(refusal) || isEmpty(websiteId)) {
@@ -214,11 +227,30 @@
           win.showMessage("Choose a zip file.", { error: true });
           return;
         }
-        const website = store().websiteFor(websiteId);
-        website.publishedAt = "2026-12-01T15:00:00Z";
-        store().saveWebsite(website);
-        win.span("published").textContent = website.publishedAt;
+        const file = chosen[0];
+        if (file.size > MAX_ZIP_BYTES) {
+          win.showMessage("The zip is larger than 8 MB.", { error: true });
+          return;
+        }
+        let website;
+        try {
+          website = await os.network.upload(
+            `/api/io.bithead.websites/user/${os.user.id}/website/${websiteId}/upload`,
+            file
+          );
+        }
+        catch (error) {
+          // nginx's 413 page is HTML, so the client cannot read a message.
+          const refused = error.message.indexOf("Unexpected token") === 0;
+          win.showMessage(
+            refused ? "The zip is larger than 8 MB." : error.message,
+            { error: true }
+          );
+          return;
+        }
+        presentRecord(website);
         win.input("zip").value = "";
+        win.setDirty(win.input("name").value.trim() !== savedName);
         delegate.didSaveWebsite(website);
         win.showMessage("Uploaded");
       }
@@ -237,9 +269,11 @@
       this.configure = configure;
 
       /**
-       * Fills the form from the fixture, or leaves it ready to create.
+       * Fills the form from the service, or leaves it ready to create.
+       *
+       * A guest and a missing site each show their own refusal.
        */
-      function viewDidLoad() {
+      async function viewDidLoad() {
         if (os.isGuestUser(os.user)) {
           presentRefusal("Sign in to manage websites.");
           return;
@@ -249,9 +283,14 @@
           presentDraft();
           return;
         }
-        const website = store().websiteFor(websiteId);
-        if (isEmpty(website)) {
-          presentRefusal("That website was not found.");
+        let website;
+        try {
+          website = await os.network.get(
+            `/api/io.bithead.websites/user/${os.user.id}/website/${websiteId}`
+          );
+        }
+        catch (error) {
+          presentRefusal(error.message);
           return;
         }
         presentRecord(website);
