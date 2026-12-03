@@ -32,6 +32,7 @@ test.describe("create a website", () => {
     await settled(draft);
     await expect(docAction(draft, "delete")).toBeHidden();
     await expect(action(draft, "upload")).toBeHidden();
+    await expect(action(draft, "visit")).toBeHidden();
     await expect(named(draft, "fieldset", "address")).toBeHidden();
 
     await named(draft, "input", "name").fill("Notes");
@@ -47,8 +48,15 @@ test.describe("create a website", () => {
     await expect(named(doc, "span", "public-url")).toHaveText(
       `${origin}/s/${SHORT}/`
     );
+    const popupPromise = page.waitForEvent("popup");
+    await action(doc, "visit").click();
+    const popup = await popupPromise;
+    await expect(popup).toHaveURL(`${origin}/s/${SHORT}/`);
+    await popup.close();
     await expect(docAction(doc, "delete")).toBeVisible();
-    await expect(action(doc, "upload")).toBeVisible();
+    await expect(named(doc, "fieldset", "files").locator("button[name='upload-btn']"))
+      .toBeVisible();
+    await expect(doc.locator(".controls button[name='upload-btn']")).toHaveCount(0);
     await expect(list.locator(".ui-list-box .option", {
       hasText: `Notes (${SHORT}) — not published`
     })).toHaveCount(1);

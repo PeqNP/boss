@@ -23,7 +23,7 @@ A later flow uses what an earlier one already proved, and seeds that state throu
 | # | Flow | Spec | Must prove | Status |
 |---|---|---|---|---|
 | 1 | Sign-in and an empty list | `websites-list.spec.js` | Opening the app loads the account's sites. With none stored, the list is empty, Open is disabled, and no error is shown | **Done** |
-| 2 | Create a site | `websites-create.spec.js` | Add posts the name and the short name. The document shows that short name read-only, Not published, and the public URL. Delete and Upload appear. The list row names the site | **Done** |
+| 2 | Create a site | `websites-create.spec.js` | Add posts the name and the short name. The document shows that short name read-only, Not published, and the public URL. Visit opens that URL. Upload sits under the zip field. Delete appears. The list row names the site | **Done** |
 | 3 | A refused short name | `websites-short-name.spec.js` | A short name the screen rejects is shown on the document and is not posted. The list stays empty | **Done** |
 | 4 | Upload a zip and open `/s/<short-name>/` | `websites-upload.spec.js` | The chosen zip is posted to the site's upload route. The document shows the published time the route returned, and `/s/<short-name>/` serves the rewritten page | **Done** |
 | 5 | A refused zip leaves the published files | `websites-refused-zip.spec.js` | A zip the route refuses is shown on the document. The published time and the files at `/s/<short-name>/` stay as they were | **Done** |
