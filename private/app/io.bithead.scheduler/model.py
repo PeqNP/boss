@@ -265,7 +265,7 @@ class ConfigTemplates(Model):
 #   GET /admin/contact-fields
 #   GET /superadmin/contact-fields
 class ContactFields(Model):
-    fields: List[ContactFieldType] = []
+    fields: List["ContactFieldType"] = []
 
 
 class CustomerAppointment(Model):
@@ -353,7 +353,7 @@ class EmployeeDetail(Model):
     lastName: str
     includeInSchedule: bool
     canManageOwnSchedule: bool
-    scheduleTemplate: List[WorkingDay] = []
+    scheduleTemplate: List["WorkingDay"] = []
     timeOff: List[TimeOff] = []
     jobTypes: List[EmployeeJobType] = []
 
@@ -423,8 +423,8 @@ class JobTypeDetail(Model):
     requireOtp: bool = False
     isActive: bool
     sizes: List[JobTypeSizeDetail] = []
-    attributes: List[JobTypeAttribute] = []
-    contactFields: List[JobTypeContactField] = []
+    attributes: List["JobTypeAttribute"] = []
+    contactFields: List["JobTypeContactField"] = []
     employees: List[JobTypeEmployee] = []
 
 
@@ -484,7 +484,7 @@ class JobDetail(Model):
     employees: List[JobTypeEmployee] = []
     customer: Optional[JobCustomer] = None
     attributes: List[JobAttribute] = []
-    transactions: List[Payment] = []
+    transactions: List["Payment"] = []
 
 
 #   GET /admin/job/{job_id}/payment-link
@@ -658,7 +658,7 @@ class EmployeeProfile(Model):
     firstName: str
     lastName: str
     canManageOwnSchedule: bool
-    scheduleTemplate: List[WorkingDay] = []
+    scheduleTemplate: List["WorkingDay"] = []
     timeOff: List[TimeOff] = []
     jobTypes: List[EmployeeJobType] = []
 
