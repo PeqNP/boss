@@ -92,6 +92,7 @@ def migrate_to_1_0_0(conn: sqlite3.Connection, version: tuple | None) -> tuple:
             parent_task TEXT,
             planned INTEGER NOT NULL,
             release_version TEXT NOT NULL DEFAULT '',
+            board_name TEXT,
             synced_at TEXT NOT NULL,
             UNIQUE(operator_name, metric_year, metric_week_number, issue_key)
         )
@@ -237,6 +238,27 @@ def migrate_to_1_2_0(conn: sqlite3.Connection, version: tuple | None) -> tuple:
     conn.commit()
     return (1, 2, 0)
 
+def migrate_to_1_3_0(conn: sqlite3.Connection, version: tuple | None) -> tuple:
+    """Add board_name to the stored finished tasks."""
+    if version is not None and version >= (1, 3, 0):
+        return version
+
+    logging.info("Lean Visualizer: applying db migration v1.3.0")
+    cursor = conn.execute(
+        "PRAGMA table_info(visualizer_operator_metric_tasks)"
+    )
+    columns = {row[1] for row in cursor.fetchall()}
+    if "board_name" not in columns:
+        conn.execute(
+            "ALTER TABLE visualizer_operator_metric_tasks ADD COLUMN board_name TEXT"
+        )
+    conn.execute(
+        "INSERT INTO versions (version, created_at) VALUES (?, datetime('now'))",
+        ("1.3.0",),
+    )
+    conn.commit()
+    return (1, 3, 0)
+
 def start() -> None:
     logging.info("Starting Lean Visualizer...")
     cfg = get_config()
@@ -248,6 +270,7 @@ def start() -> None:
         ver = migrate_to_1_0_0(conn, ver)
         ver = migrate_to_1_1_0(conn, ver)
         ver = migrate_to_1_2_0(conn, ver)
+        ver = migrate_to_1_3_0(conn, ver)
     finally:
         conn.close()
 
@@ -501,11 +524,20 @@ def ensure_operator_metric_tasks_table(conn: sqlite3.Connection) -> None:
             parent_task TEXT,
             planned INTEGER NOT NULL,
             release_version TEXT NOT NULL DEFAULT '',
+            board_name TEXT,
             synced_at TEXT NOT NULL,
             UNIQUE(operator_name, metric_year, metric_week_number, issue_key)
         )
         """
     )
+    cursor = conn.execute(
+        "PRAGMA table_info(visualizer_operator_metric_tasks)"
+    )
+    columns = {row[1] for row in cursor.fetchall()}
+    if "board_name" not in columns:
+        conn.execute(
+            "ALTER TABLE visualizer_operator_metric_tasks ADD COLUMN board_name TEXT"
+        )
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_visualizer_operator_metric_tasks_year_week ON visualizer_operator_metric_tasks(metric_year, metric_week_number)"
     )
@@ -586,7 +618,8 @@ def get_operator_metric_task_rows(
                issue_type,
                parent_task,
                planned,
-               release_version
+               release_version,
+               board_name
         FROM visualizer_operator_metric_tasks
         WHERE metric_year = ? AND metric_week_number = ?
         ORDER BY issue_key ASC
@@ -677,9 +710,10 @@ def upsert_operator_metric_task_rows(
                     parent_task,
                     planned,
                     release_version,
+                    board_name,
                     synced_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     operator_name,
@@ -693,6 +727,7 @@ def upsert_operator_metric_task_rows(
                     task.parentTask,
                     1 if task.planned else 0,
                     task.releaseVersion,
+                    task.boardName or None,
                     synced_at,
                 ),
             )
@@ -853,9 +888,10 @@ def replace_operator_metric_tasks(
                 parent_task,
                 planned,
                 release_version,
+                board_name,
                 synced_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 operator_name,
@@ -869,6 +905,7 @@ def replace_operator_metric_tasks(
                 task.parentTask,
                 1 if task.planned else 0,
                 task.releaseVersion,
+                task.boardName or None,
                 synced_at,
             ),
         )

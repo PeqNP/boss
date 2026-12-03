@@ -4,5 +4,6 @@
   "api_key": "<api-token>",
   "fr_board_id": 16,
   "planned_board_names": ["Software Development"],
-  "unplanned_board_names": ["Tech Support"]
+  "unplanned_board_names": ["Tech Support"],
+  "board_ids": {}
 }

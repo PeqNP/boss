@@ -16,6 +16,8 @@ is finished. The exported file charts finished work units for every Sunday in th
 is finished.
 [08-sync-task-metrics-year.md](../../../../private/app/io.bithead.lean-visualizer/plans/08-sync-task-metrics-year.md)
 is finished. File > Sync Task Metrics posts `POST /sync-task-metrics` once per Sunday for a year from 2025 through the current year. The Actions item still syncs the week on screen. A failed week stops the run. Do not click that File item in a spec without intercepting the request.
+[09-unplanned-board-credit.md](../../../../private/app/io.bithead.lean-visualizer/plans/09-unplanned-board-credit.md)
+is finished. An unplanned board credits each operator who commented or changed status, and the task stores that board's name. A planned board still uses the Developers field. Migration `1.3.0` adds nullable `board_name`. Do not delete the database. Do not run File > Sync Task Metrics against live Jira until one week of the new credit is confirmed.
  A finished-work pillar lists the tickets that counted in that bar, and the export expands the same list. Unassigned splits them into SD Task, SD Bug, SO, and Uncategorized. Migration `1.2.0` stores nullable `issue_type`. A week synced before the writer was running stays null until that week is synced again. Do not delete the database. Unassigned is four tables: SD Task, SD Bug, SO, and Uncategorized. Weeks already stored gain the issue type when that week is synced again. `PillarOpen` stays apart from
 `PillarCompleted`, `ScheduleBar` from `CurrentWork`, and `RateOperator`
 from `PeriodRate`. The span rules stay in `lib/report.py`

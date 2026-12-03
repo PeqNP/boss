@@ -127,11 +127,52 @@ def issue_type_name(fields: Dict[str, Any]) -> str | None:
         return None
     return name
 
+def history_operator_names(
+    histories: List[Any],
+    comments: List[Any],
+) -> List[str]:
+    """Unique display names of people who commented or changed status."""
+    names: List[str] = []
+    seen = set()
+
+    def add(person: Any) -> None:
+        for name in extract_people(person):
+            if name in seen:
+                continue
+            seen.add(name)
+            names.append(name)
+
+    for history in histories:
+        if not isinstance(history, dict):
+            continue
+        items = history.get("items", [])
+        if not isinstance(items, list):
+            continue
+        changed_status = False
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("field", "")).strip().lower() != "status":
+                continue
+            changed_status = True
+            break
+        if changed_status:
+            add(history.get("author"))
+
+    for comment in comments:
+        if not isinstance(comment, dict):
+            continue
+        add(comment.get("author"))
+    return names
+
 def count_metrics_for_issue(
     issue: Dict[str, Any],
     developers_field_key: str,
     operator_totals: Dict[str, Dict[str, int]],
     task_rows_by_operator: Dict[str, Dict[str, OperatorMetricTask]] | None,
+    board_name: str = "",
+    force_unplanned: bool = False,
+    people: List[str] | None = None,
 ) -> Dict[str, int]:
     fields = issue.get(
         "fields",
@@ -140,12 +181,15 @@ def count_metrics_for_issue(
     issue_key = str(issue.get("key", "")).strip()
     issue_description = str(fields.get("summary", "")).strip() or None
     parent = fields.get("parent")
-    is_unplanned = parent in (None, "")
+    is_unplanned = True if force_unplanned else parent in (None, "")
 
-    # `Developers` is the only source of attribution. An issue with several
-    # developers credits each of them. Assignee is never consulted: it names who
-    # owns the ticket, not who did the work.
-    people = extract_people(fields.get(developers_field_key))
+    # A planned board credits the Developers field. An unplanned board passes
+    # the people who commented or changed status. Assignee is never consulted.
+    if people is None:
+        people = extract_people(fields.get(developers_field_key))
+        missing_label = f"No {DEVELOPERS_FIELD_NAME} set"
+    else:
+        missing_label = "No operator commented or changed status"
 
     matched_people = 0
     unknown_people = 0
@@ -168,12 +212,13 @@ def count_metrics_for_issue(
                 parentTask=parent_task_label(fields),
                 planned=not is_unplanned,
                 releaseVersion=fix_version_names,
+                boardName=board_name,
             )
         matched_people += 1
 
     if matched_people == 0 and len(people) == 0:
         unknown_people = 1
-        unknown_developer_names.append(f"No {DEVELOPERS_FIELD_NAME} set")
+        unknown_developer_names.append(missing_label)
 
     return {
         "completed_issues": 1,
@@ -184,6 +229,23 @@ def count_metrics_for_issue(
         "unknown_developer_names": unknown_developer_names,
     }
 
+def metric_board_names(config: Dict[str, Any]) -> List[tuple]:
+    """Unplanned boards first, then planned boards not already listed.
+
+    Each entry is the configured name and whether that board is unplanned.
+    """
+    names: List[tuple] = []
+    seen = set()
+    for name in get_unplanned_board_names(config):
+        names.append((name, True))
+        seen.add(name)
+    for name in get_planned_board_names(config):
+        if name in seen:
+            continue
+        names.append((name, False))
+        seen.add(name)
+    return names
+
 def sync_task_metrics_response(
     config: Dict[str, Any],
     headers: Dict[str, str],
@@ -192,10 +254,8 @@ def sync_task_metrics_response(
     week_start: str | None = None,
 ) -> MetricsSyncResponse:
     root_url = jira_root_url(config)
-    planned_board_names = get_planned_board_names(config)
-    unplanned_board_names = get_unplanned_board_names(config)
-    project_scope = planned_board_names + [name for name in unplanned_board_names if name not in planned_board_names]
-    if len(project_scope) == 0:
+    board_names = metric_board_names(config)
+    if len(board_names) == 0:
         raise HTTPException(
             status_code=500,
             detail="config.json does not define planned_board_names or unplanned_board_names"
@@ -222,8 +282,6 @@ def sync_task_metrics_response(
         )
         metric_date = local_today_iso()
         synced_at = local_now().isoformat(timespec="seconds")
-        jql = ""
-        issues: List[Dict[str, Any]] = []
         developers_field_id = get_developers_field_id(config, headers)
 
         stats = {
@@ -236,39 +294,57 @@ def sync_task_metrics_response(
             "issues_scanned": 0,
         }
 
+        claimed_keys = set()
         if len(operator_names) > 0:
-            jql = build_weekly_done_jql(
-                operator_names,
-                project_scope,
-                week_start,
-                week_end
-            )
-            issues = fetch_weekly_done_issues(
-                root_url,
-                headers,
-                jql,
-                developers_field_id
-            )
+            for board_name, is_unplanned_board in board_names:
+                board_id = resolve_board_id(config, headers, board_name)
+                jql = build_board_done_jql(
+                    operator_names,
+                    week_start,
+                    week_end,
+                    not is_unplanned_board,
+                )
+                issues = fetch_board_done_issues(
+                    root_url,
+                    headers,
+                    board_id,
+                    jql,
+                    developers_field_id,
+                )
+                for issue in issues:
+                    issue_key = str(issue.get("key", "")).strip()
+                    if issue_key == "" or issue_key in claimed_keys:
+                        continue
+                    claimed_keys.add(issue_key)
 
-        for issue in issues:
-            stats["issues_scanned"] += 1
-            issue_stats = count_metrics_for_issue(
-                issue,
-                developers_field_id,
-                totals_by_operator,
-                task_rows_by_operator,
-            )
+                    credited_people = None
+                    if is_unplanned_board:
+                        credited_people = history_operator_names(
+                            fetch_issue_changelog(root_url, headers, issue_key),
+                            fetch_issue_comments(root_url, headers, issue_key),
+                        )
 
-            stats["completed_issues"] += issue_stats["completed_issues"]
-            stats["operator_credits"] += issue_stats["operator_credits"]
-            stats["planned_credits"] += issue_stats["planned_credits"]
-            stats["unplanned_credits"] += issue_stats["unplanned_credits"]
-            stats["unknown_developer_associations"] += issue_stats["unknown_developer_associations"]
-            for unknown_name in issue_stats.get("unknown_developer_names", []):
-                name_text = str(unknown_name).strip()
-                if name_text == "":
-                    continue
-                stats["unknown_developer_names"].add(name_text)
+                    stats["issues_scanned"] += 1
+                    issue_stats = count_metrics_for_issue(
+                        issue,
+                        developers_field_id,
+                        totals_by_operator,
+                        task_rows_by_operator,
+                        board_name=board_name,
+                        force_unplanned=is_unplanned_board,
+                        people=credited_people,
+                    )
+
+                    stats["completed_issues"] += issue_stats["completed_issues"]
+                    stats["operator_credits"] += issue_stats["operator_credits"]
+                    stats["planned_credits"] += issue_stats["planned_credits"]
+                    stats["unplanned_credits"] += issue_stats["unplanned_credits"]
+                    stats["unknown_developer_associations"] += issue_stats["unknown_developer_associations"]
+                    for unknown_name in issue_stats.get("unknown_developer_names", []):
+                        name_text = str(unknown_name).strip()
+                        if name_text == "":
+                            continue
+                        stats["unknown_developer_names"].add(name_text)
 
         upsert_operator_metrics_rows(
             conn,
@@ -347,6 +423,7 @@ def metrics_tasks_response(
                     issueType=issue_type or None,
                     parentTask=str(row["parent_task"]) if row["parent_task"] is not None else None,
                     planned=bool(int(row["planned"])),
+                    boardName=str(row["board_name"]).strip() if row["board_name"] is not None else "",
                 )
             )
         operators_payload.append(
@@ -361,13 +438,10 @@ def metrics_tasks_response(
     try:
         config = load_config()
         jira_root = jira_root_url(config)
-        planned_board_names = get_planned_board_names(config)
-        unplanned_board_names = get_unplanned_board_names(config)
-        project_scope = planned_board_names + [name for name in unplanned_board_names if name not in planned_board_names]
-        if len(operator_names) > 0 and len(project_scope) > 0:
-            jira_query = build_weekly_done_jql(
+        if len(operator_names) > 0 and len(metric_board_names(config)) > 0:
+            jira_query = board_query_text(
+                config,
                 operator_names,
-                project_scope,
                 resolved_week_start,
                 resolved_week_end
             )

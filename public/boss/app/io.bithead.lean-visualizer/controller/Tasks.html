@@ -66,7 +66,7 @@
         const tasks = group ? group.tasks : [];
         if (tasks.length === 0) {
           const empty = document.createElement("tr");
-          empty.innerHTML = "<td colspan=\"3\">No tasks for this week.</td>";
+          empty.innerHTML = "<td colspan=\"4\">No tasks for this week.</td>";
           body.appendChild(empty);
           return;
         }
@@ -74,10 +74,8 @@
         for (const task of tasks) {
           const tr = document.createElement("tr");
           const description = task.description || "—";
-          tr.innerHTML = "<td class=\"key\">" + keyLink(root, task.issueKey) + "</td>"
-            + "<td class=\"summary\" title=\"" + escapeHtml(description) + "\">"
-            + escapeHtml(description) + "</td>"
-            + "<td class=\"kind\">" + (task.planned ? "Planned" : "Unplanned") + "</td>";
+          const boardName = task.boardName || "—";
+          tr.innerHTML = `<td class="key">${keyLink(root, task.issueKey)}</td><td class="summary" title="${escapeHtml(description)}">${escapeHtml(description)}</td><td class="kind">${task.planned ? "Planned" : "Unplanned"}</td><td class="board">${escapeHtml(boardName)}</td>`;
           body.appendChild(tr);
         }
       }
@@ -102,7 +100,7 @@
   </script>
 
   <div class="title">Tasks Included In Units / Week</div>
-  <div class="container vbox gap-10" style="width: 560px;">
+  <div class="container vbox gap-10" style="width: 640px;">
     <div class="read-only">
       <label>Week</label>
       <span name="week"></span>
@@ -113,7 +111,7 @@
     <div class="task-scroll">
       <table name="tasks">
         <thead>
-          <tr><th class="key" title="Key">Key</th><th class="summary" title="Description">Description</th><th class="kind" title="Kind">Kind</th></tr>
+          <tr><th class="key" title="Key">Key</th><th class="summary" title="Description">Description</th><th class="kind" title="Kind">Kind</th><th class="board" title="Board">Board</th></tr>
         </thead>
         <tbody></tbody>
       </table>

@@ -297,7 +297,8 @@ def _span_changes(
     version = get_db_version(conn)
     version = migrate_to_1_0_0(conn, version)
     version = migrate_to_1_1_0(conn, version)
-    migrate_to_1_2_0(conn, version)
+    version = migrate_to_1_2_0(conn, version)
+    migrate_to_1_3_0(conn, version)
     last = end + timedelta(days=6)
     order: List[PeriodChange] = []
     waiting: List[PeriodChange] = []

@@ -273,7 +273,9 @@ table.change-table td:nth-child(5) {
 }
 
 .task-scroll th.kind,
-.task-scroll td.kind {
+.task-scroll td.kind,
+.task-scroll th.board,
+.task-scroll td.board {
   width: 7em;
   white-space: nowrap;
 }

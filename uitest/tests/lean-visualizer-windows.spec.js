@@ -166,10 +166,36 @@ test.describe("windows the board opens @window", () => {
     const shown = label.match(/^Week \d+: (\d{2})\/(\d{2})\/(\d{4})$/);
     expect(shown, label).not.toBeNull();
     const sunday = `${shown[3]}-${shown[1]}-${shown[2]}`;
-    await selectPopupOption(board, "actions", "View Tasks");
-    const tasks = windowByTitle(page, "Tasks Included In Units / Week");
-    await expect(tasks.locator("span[name='week']")).toContainText(sunday);
-    await tasks.getByRole("button", { name: "Close" }).click();
+    await page.route("**/metrics-tasks**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          weekStart: sunday,
+          weekEnd: sunday,
+          jiraRootUrl: "",
+          operators: [{
+            operatorName: "Ada",
+            tasks: [{
+              issueKey: "SO-1",
+              description: "A bug",
+              planned: false,
+              boardName: "Bugs"
+            }]
+          }]
+        })
+      });
+    });
+    try {
+      await selectPopupOption(board, "actions", "View Tasks");
+      const tasks = windowByTitle(page, "Tasks Included In Units / Week");
+      await expect(tasks.locator("span[name='week']")).toContainText(sunday);
+      await expect(tasks.locator("table[name='tasks']")).toContainText("Bugs");
+      await tasks.getByRole("button", { name: "Close" }).click();
+    }
+    finally {
+      await page.unroute("**/metrics-tasks**");
+    }
 
     await clickMenuItem(page, "file-menu", "Finished work");
     const finished = windowByTitle(page, "Finished Work");

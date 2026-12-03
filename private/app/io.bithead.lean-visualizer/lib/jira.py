@@ -280,9 +280,6 @@ def build_weekly_done_jql(
     week_start: str,
     week_end: str,
 ) -> str:
-    start_jira = date.fromisoformat(week_start).strftime("%Y-%m-%d")
-    end_jira = date.fromisoformat(week_end).strftime("%Y-%m-%d")
-
     if len(project_names) == 0:
         raise HTTPException(
             status_code=500,
@@ -308,10 +305,115 @@ def build_weekly_done_jql(
     return (
         f"project IN ({project_clause}) "
         f"AND \"{DEVELOPERS_JQL_NAME}\" IN ({operator_clause}) "
-        "AND status IN (Done, \"Won't Do\") "
+        f"AND {done_during_clause(week_start, week_end)}"
+    )
+
+def done_during_clause(week_start: str, week_end: str) -> str:
+    start_jira = date.fromisoformat(week_start).strftime("%Y-%m-%d")
+    end_jira = date.fromisoformat(week_end).strftime("%Y-%m-%d")
+    return (
+        "status IN (Done, \"Won't Do\") "
         f"AND status CHANGED TO (Done, \"Won't Do\") DURING (\"{start_jira}\", \"{end_jira}\") "
         "ORDER BY created DESC"
     )
+
+def build_board_done_jql(
+    operator_names: List[str],
+    week_start: str,
+    week_end: str,
+    include_developers: bool,
+) -> str:
+    """JQL for one board's finished issues in the week.
+
+    A planned board keeps the Developers clause. An unplanned board does not,
+    because those issues have no Developers value.
+    """
+    if include_developers and len(operator_names) == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="No operators are defined in the model"
+        )
+
+    clause = done_during_clause(week_start, week_end)
+    if not include_developers:
+        return clause
+
+    operator_clause_values = []
+    for operator_name in operator_names:
+        operator_clause_values.append(f'"{jql_escape_value(operator_name)}"')
+    operator_clause = ", ".join(operator_clause_values)
+    return (
+        f"\"{DEVELOPERS_JQL_NAME}\" IN ({operator_clause}) "
+        f"AND {clause}"
+    )
+
+def board_query_text(
+    config: Dict[str, Any],
+    operator_names: List[str],
+    week_start: str,
+    week_end: str,
+) -> str:
+    """One block per board: the configured name, then that board's JQL."""
+    blocks: List[str] = []
+    seen = set()
+    for name in get_unplanned_board_names(config):
+        jql = build_board_done_jql(operator_names, week_start, week_end, False)
+        blocks.append(f"{name}\n{jql}")
+        seen.add(name)
+    for name in get_planned_board_names(config):
+        if name in seen:
+            continue
+        jql = build_board_done_jql(operator_names, week_start, week_end, True)
+        blocks.append(f"{name}\n{jql}")
+    return "\n\n".join(blocks)
+
+def configured_board_ids(config: Dict[str, Any]) -> Dict[str, int]:
+    raw = config.get("board_ids")
+    if not isinstance(raw, dict):
+        return {}
+
+    mapped: Dict[str, int] = {}
+    for name, value in raw.items():
+        text = str(name).strip()
+        if text == "" or value in (None, ""):
+            continue
+        mapped[text] = int(value)
+    return mapped
+
+def resolve_board_id(
+    config: Dict[str, Any],
+    headers: Dict[str, str],
+    name: str,
+) -> int:
+    """The Jira board id for a configured name.
+
+    `board_ids` wins. Otherwise the name must match exactly one board.
+    """
+    mapped = configured_board_ids(config)
+    if name in mapped:
+        return mapped[name]
+
+    root_url = jira_root_url(config)
+    url = f"{root_url}/rest/agile/1.0/board?name={quote(name)}"
+    values = fetch_paged_list(url, headers, "values")
+    matches = []
+    for board in values:
+        if not isinstance(board, dict):
+            continue
+        board_name = str(board.get("name", "")).strip()
+        if board_name != name:
+            continue
+        matches.append(board)
+
+    if len(matches) != 1:
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                f"Jira board ({name}) matched {len(matches)} boards. "
+                "Set its id in config.json board_ids."
+            )
+        )
+    return int(matches[0]["id"])
 
 def load_config() -> Dict[str, Any]:
     if not PRIVATE_CONFIG_PATH.exists():
@@ -471,6 +573,71 @@ def fetch_weekly_done_issues(
     if not isinstance(issues, list):
         issues = []
     return issues
+
+def fetch_paged_list(
+    url: str,
+    headers: Dict[str, str],
+    list_key: str,
+) -> List[Any]:
+    """Follow startAt until the page says it is the last one."""
+    items: List[Any] = []
+    start_at = 0
+    while True:
+        separator = "&" if "?" in url else "?"
+        page_url = f"{url}{separator}startAt={start_at}&maxResults=100"
+        payload = fetch_json(page_url, headers)
+        if not isinstance(payload, dict):
+            break
+        page = payload.get(list_key, [])
+        if not isinstance(page, list):
+            page = []
+        items.extend(page)
+
+        is_last = bool(payload.get("isLast"))
+        total = payload.get("total")
+        if is_last or len(page) == 0 or len(page) < 100:
+            break
+        if isinstance(total, int) and len(items) >= total:
+            break
+        start_at = int(payload.get("startAt", start_at)) + len(page)
+    return items
+
+def fetch_board_done_issues(
+    root_url: str,
+    headers: Dict[str, str],
+    board_id: int,
+    jql: str,
+    developers_field_id: str,
+) -> List[Dict[str, Any]]:
+    query = urlencode(
+        {
+            "jql": jql,
+            "fields": (
+                "key,summary,status,parent,project,updated,fixVersions,"
+                f"issuetype,{developers_field_id}"
+            ),
+        }
+    )
+    url = f"{root_url}/rest/agile/1.0/board/{board_id}/issue?{query}"
+    return fetch_all_issues(url, headers)
+
+def fetch_issue_changelog(
+    root_url: str,
+    headers: Dict[str, str],
+    issue_key: str,
+) -> List[Dict[str, Any]]:
+    url = f"{root_url}/rest/api/3/issue/{quote(issue_key)}/changelog"
+    values = fetch_paged_list(url, headers, "values")
+    return [item for item in values if isinstance(item, dict)]
+
+def fetch_issue_comments(
+    root_url: str,
+    headers: Dict[str, str],
+    issue_key: str,
+) -> List[Dict[str, Any]]:
+    url = f"{root_url}/rest/api/3/issue/{quote(issue_key)}/comment"
+    values = fetch_paged_list(url, headers, "comments")
+    return [item for item in values if isinstance(item, dict)]
 
 def metrics_candidate_jql(week_start: str, week_end: str) -> str:
     start_jira = date.fromisoformat(week_start).strftime("%Y/%m/%d")

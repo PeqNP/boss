@@ -97,6 +97,8 @@ def record_operator_week(
                 planned = parent != ""
             raw_type = issue.get("issueType")
             issue_type = str(raw_type).strip() if raw_type is not None else ""
+            raw_board = issue.get("boardName")
+            board_name = str(raw_board).strip() if raw_board is not None else ""
             tasks.append(OperatorMetricTask(
                 issueKey=str(issue.get("issueKey") or "").strip(),
                 description=issue.get("description"),
@@ -104,6 +106,7 @@ def record_operator_week(
                 parentTask=parent,
                 planned=bool(planned),
                 releaseVersion=str(issue.get("releaseVersion") or ""),
+                boardName=board_name,
             ))
         replace_operator_metric_tasks(
             conn,

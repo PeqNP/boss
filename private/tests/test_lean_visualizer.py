@@ -1576,3 +1576,222 @@ def test_snapshot(monkeypatch):
             conn8.close()
     finally:
         config.login_enabled = previous_login
+
+
+def test_unplanned_board_credit(monkeypatch):
+    sunday = "2026-10-18"
+    config = {
+        "jira_url": "https://jira.example",
+        "account_email": "a@example.com",
+        "api_key": "token",
+        "planned_board_names": ["SD"],
+        "unplanned_board_names": ["Bugs"],
+        "board_ids": {"Bugs": 42, "SD": 16},
+    }
+    pages = {
+        "issues": {},
+        "changelog": {},
+        "comments": {},
+        "lookups": [],
+        "jql": {},
+        "comment_keys": [],
+        "board_mode": "mapped",
+    }
+
+    metrics = sys.modules[lv.sync_task_metrics_response.__module__]
+    jira = sys.modules[lv.resolve_board_id.__module__]
+    monkeypatch.setattr(metrics, "load_config", lambda: config)
+    monkeypatch.setattr(metrics, "get_developers_field_id", lambda _config, _headers: "customfield_1")
+
+    def fetch_json(url, headers):
+        pages["lookups"].append(url)
+        mode = pages["board_mode"]
+        if mode == "one":
+            if "name=Bugs" in url:
+                return {"values": [{"id": 9, "name": "Bugs"}], "isLast": True, "total": 1}
+            if "name=SD" in url:
+                return {"values": [{"id": 16, "name": "SD"}], "isLast": True, "total": 1}
+        if mode == "many":
+            if "name=Bugs" in url:
+                return {
+                    "values": [{"id": 1, "name": "Bugs"}, {"id": 2, "name": "Bugs"}],
+                    "isLast": True,
+                    "total": 2,
+                }
+            if "name=SD" in url:
+                return {"values": [{"id": 16, "name": "SD"}], "isLast": True, "total": 1}
+        return {"values": [], "isLast": True, "total": 0}
+
+    def fetch_board_done_issues(root, headers, board_id, jql, field_id):
+        pages["jql"][board_id] = jql
+        return list(pages["issues"].get(board_id, []))
+
+    def fetch_issue_changelog(root, headers, issue_key):
+        return list(pages["changelog"].get(issue_key, []))
+
+    def fetch_issue_comments(root, headers, issue_key):
+        pages["comment_keys"].append(issue_key)
+        return list(pages["comments"].get(issue_key, []))
+
+    monkeypatch.setattr(jira, "fetch_json", fetch_json)
+    monkeypatch.setattr(metrics, "fetch_board_done_issues", fetch_board_done_issues)
+    monkeypatch.setattr(metrics, "fetch_issue_changelog", fetch_issue_changelog)
+    monkeypatch.setattr(metrics, "fetch_issue_comments", fetch_issue_comments)
+
+    def reset():
+        pages["issues"].clear()
+        pages["changelog"].clear()
+        pages["comments"].clear()
+        pages["lookups"].clear()
+        pages["jql"].clear()
+        pages["comment_keys"].clear()
+
+    def save_operators(*names):
+        state = lv.default_visualizer_state()
+        state["operators"] = [operator(name) for name in names]
+        conn, _saved = open_board(state)
+        conn.close()
+
+    def run():
+        response = lv.sync_task_metrics_response(config, {}, week_start=sunday)
+        conn = lv.get_model_db_connection()
+        try:
+            tasks = lv.metrics_tasks_response(conn, week_start=sunday)
+        finally:
+            conn.close()
+        return response, tasks
+
+    def person(summary, name):
+        return next(item for item in summary.operators if item.operatorName == name)
+
+    def stored(payload, name):
+        return next(item for item in payload.operators if item.operatorName == name).tasks
+
+    def jira_issue(key, parent="", developers=None):
+        fields = {"summary": key, "issuetype": {"name": "Task"}}
+        if parent != "":
+            fields["parent"] = {"key": parent}
+        if developers is not None:
+            fields["customfield_1"] = [{"displayName": name} for name in developers]
+        return {"key": key, "fields": fields}
+
+    def status_change(name):
+        return {
+            "author": {"displayName": name},
+            "items": [{"field": "status", "toString": "Done"}],
+        }
+
+    def other_change(name):
+        return {
+            "author": {"displayName": name},
+            "items": [{"field": "assignee", "toString": name}],
+        }
+
+    def comment(name):
+        return {"author": {"displayName": name}}
+
+    # describe: an unplanned board credits the people who touched the issue
+    save_operators("Ada", "Bea")
+    reset()
+    pages["issues"][42] = [jira_issue("SO-1", parent="SD-10")]
+    pages["comments"]["SO-1"] = [comment("Ada")]
+    response, tasks = run()
+    ada = person(response.summary, "Ada")
+    row = stored(tasks, "Ada")[0]
+    assert ada.unitsWeek == 1, "it: an operator who commented is credited once, as unplanned, on that board"
+    assert ada.unplannedWorkWeek == 1, "it: an operator who commented is credited once, as unplanned, on that board"
+    assert row.planned is False, "it: an operator who commented is credited once, as unplanned, on that board"
+    assert row.boardName == "Bugs", "it: an operator who commented is credited once, as unplanned, on that board"
+    assert pages["lookups"] == [], "it: a name in board_ids is not looked up"
+
+    reset()
+    pages["issues"][42] = [jira_issue("SO-2")]
+    pages["changelog"]["SO-2"] = [status_change("Ada"), other_change("Bea")]
+    response, tasks = run()
+    assert person(response.summary, "Ada").unitsWeek == 1, "it: an operator who changed status is credited once, as unplanned, on that board"
+    assert person(response.summary, "Bea").unitsWeek == 0, "it: an operator who changed status is credited once, as unplanned, on that board"
+    assert stored(tasks, "Ada")[0].boardName == "Bugs", "it: an operator who changed status is credited once, as unplanned, on that board"
+
+    reset()
+    pages["issues"][42] = [jira_issue("SO-3")]
+    pages["changelog"]["SO-3"] = [status_change("Ada")]
+    pages["comments"]["SO-3"] = [comment("Ada")]
+    response, tasks = run()
+    assert person(response.summary, "Ada").unitsWeek == 1, "it: an operator who both commented and changed status is credited once"
+    assert len(stored(tasks, "Ada")) == 1, "it: an operator who both commented and changed status is credited once"
+
+    reset()
+    pages["issues"][42] = [jira_issue("SO-4")]
+    pages["comments"]["SO-4"] = [comment("Pat")]
+    pages["changelog"]["SO-4"] = [status_change("Ada")]
+    response, tasks = run()
+    assert person(response.summary, "Ada").unitsWeek == 1, "it: a person who is not an operator is not credited"
+    assert response.stats.operatorCredits == 1, "it: a person who is not an operator is not credited"
+    assert [item.issueKey for item in stored(tasks, "Ada")] == ["SO-4"], "it: a person who is not an operator is not credited"
+
+    reset()
+    pages["issues"][42] = [jira_issue("SO-5", parent="SD-10")]
+    pages["comments"]["SO-5"] = [comment("Ada")]
+    response, tasks = run()
+    assert stored(tasks, "Ada")[0].planned is False, "it: an issue with a parent is still unplanned"
+    assert person(response.summary, "Ada").unplannedWorkWeek == 1, "it: an issue with a parent is still unplanned"
+
+    reset()
+    pages["issues"][42] = [jira_issue("SO-6")]
+    pages["comments"]["SO-6"] = [comment("Pat")]
+    response, tasks = run()
+    assert response.stats.operatorCredits == 0, "it: an issue with no matching operator credits nobody"
+    assert person(response.summary, "Ada").unitsWeek == 0, "it: an issue with no matching operator credits nobody"
+    assert stored(tasks, "Ada") == [], "it: an issue with no matching operator credits nobody"
+
+    # describe: a planned board stays on the Developers field
+    reset()
+    pages["issues"][16] = [
+        jira_issue("SD-1", developers=["Ada"]),
+        jira_issue("SD-2", parent="FR-1", developers=["Ada"]),
+    ]
+    pages["comments"]["SD-1"] = [comment("Bea")]
+    pages["comments"]["SD-2"] = [comment("Bea")]
+    response, tasks = run()
+    assert person(response.summary, "Ada").unitsWeek == 2, "it: the Developers field is credited, and a commenter who is absent from that field is not"
+    assert person(response.summary, "Bea").unitsWeek == 0, "it: the Developers field is credited, and a commenter who is absent from that field is not"
+    assert "SD-1" not in pages["comment_keys"], "it: the Developers field is credited, and a commenter who is absent from that field is not"
+    by_key = {item.issueKey: item for item in stored(tasks, "Ada")}
+    assert by_key["SD-1"].planned is False, "it: an issue with no parent is unplanned"
+    assert by_key["SD-2"].planned is True, "it: an issue with a parent is planned"
+    assert by_key["SD-1"].boardName == "SD", "it: the stored board name is the planned board"
+    assert by_key["SD-2"].boardName == "SD", "it: the stored board name is the planned board"
+    assert "Developers" in pages["jql"][16], "it: the Developers field is credited, and a commenter who is absent from that field is not"
+    assert "Developers" not in pages["jql"][42], "it: the Developers field is credited, and a commenter who is absent from that field is not"
+
+    # describe: an issue listed on two boards
+    reset()
+    pages["issues"][42] = [jira_issue("SO-7", parent="FR-1")]
+    pages["comments"]["SO-7"] = [comment("Ada")]
+    pages["issues"][16] = [jira_issue("SO-7", parent="FR-1", developers=["Bea"])]
+    response, tasks = run()
+    assert person(response.summary, "Ada").unitsWeek == 1, "it: the unplanned board is kept, and the planned board does not credit it again"
+    assert person(response.summary, "Ada").unplannedWorkWeek == 1, "it: the unplanned board is kept, and the planned board does not credit it again"
+    assert person(response.summary, "Bea").unitsWeek == 0, "it: the unplanned board is kept, and the planned board does not credit it again"
+    assert stored(tasks, "Ada")[0].boardName == "Bugs", "it: the unplanned board is kept, and the planned board does not credit it again"
+    assert stored(tasks, "Ada")[0].planned is False, "it: the unplanned board is kept, and the planned board does not credit it again"
+
+    # describe: the board id
+    reset()
+    config.pop("board_ids")
+    pages["board_mode"] = "one"
+    pages["issues"][9] = [jira_issue("SO-8")]
+    pages["comments"]["SO-8"] = [comment("Ada")]
+    response, tasks = run()
+    assert stored(tasks, "Ada")[0].boardName == "Bugs", "it: a name with one match uses that board"
+    assert any("name=Bugs" in url for url in pages["lookups"]), "it: a name with one match uses that board"
+
+    reset()
+    pages["board_mode"] = "many"
+    with pytest.raises(HTTPException):
+        run()
+    reset()
+    pages["board_mode"] = "none"
+    with pytest.raises(HTTPException):
+        run()
+    assert True, "it: a name with no id and zero or several matches fails the sync"

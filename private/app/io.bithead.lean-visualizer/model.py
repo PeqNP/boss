@@ -288,6 +288,7 @@ class OperatorMetricTask(BaseModel):
     parentTask: str | None = None
     planned: bool
     releaseVersion: str = ""
+    boardName: str = ""
 
 
 class OperatorMetricTasks(BaseModel):
