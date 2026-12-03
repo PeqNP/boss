@@ -1,6 +1,6 @@
 # Session Memory — Websites
 
-Stage 8 (UI tests) is done. No stage remains.
+The built app is done. Its contract is [01-plan.md](../../../../private/app/io.bithead.websites/plans/01-plan.md). [02-license.md](../../../../private/app/io.bithead.websites/plans/02-license.md) is done. No stage remains.
 
 ## Watch out for
 
@@ -14,6 +14,7 @@ Stage 8 (UI tests) is done. No stage remains.
 - `UIListBox.hasSelectedOption` reports a selection on a single-select list with no rows. `refresh` enables Open from `rows.length`.
 - The list sets the document's delegate when Add or Open shows a site. A document opened without that delegate does not reload the list after a save, an upload, or a delete.
 - The UI specs snapshot this database, reset only `io.bithead.websites`, and restore the snapshot. They remove `public/s/<short-name>/` directories they claim. `public/s/index.html` stays.
+- `licensed` refuses an open only after this app has an ACL record. Swift answers valid when `aclApp` finds none. Registration is `register_acl` with no feature. The routes stay on `@require_user()`.
 
 ## Open
 

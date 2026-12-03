@@ -15,16 +15,17 @@ Derived from [`description.md`](/public/boss/app/io.bithead.websites/description
 - **Site root:** `<boss_path>/public/s/<short-name>/`. `boss_path` is the checkout, and nginx `root` is already `<boss_path>/public`, so `/s/<short-name>/` is that directory. No new config key. `public/s/index.html` is a blank page, and it is the only tracked file under `public/s/`. `/media` sends `Content-Security-Policy: sandbox`, so a site is not stored there.
 - **Reference apps:** `io.bithead.boss` for a route scoped by the signed-in user id. Scheduler for a document window.
 
-`application.json` (Stage 1): `main` is `Application`, `secure` is true, `quitAutomatically` is true, `scheme` is `websites`, `icon` is `icon.svg`. Controllers: `Application`, `Websites` (`singleton`), `Website`, `About` (`modal`). `installed.json` gains the same name, icon, and scheme.
+`application.json` (Stage 1): `main` is `Application`, `secure` is true, `quitAutomatically` is true, `licensed` is true, `scheme` is `websites`, `icon` is `icon.svg`. Controllers: `Application`, `Websites` (`singleton`), `Website`, `About` (`modal`). `installed.json` gains the same name, icon, and scheme.
 
 ## Roles & Access
 
-No `Role` enum and no ACL feature. A signed-in account is the owner of the rows it created. `@require_user()` is the guard. `check_user(userId, boss_user)` is the same check the workspace routes use: the id in the path is the caller's id, and user id 1 is not exempt. User id 2 is the guest and is refused with 403 before that check.
+No `Role` enum. The app registers itself with no feature, and opening it requires a license. The super user opens it without a license row. A published site at `/s/<short-name>/` does not require one. A signed-in account is the owner of the rows it created. `@require_user()` is the guard. `check_user(userId, boss_user)` is the same check the workspace routes use: the id in the path is the caller's id, and user id 1 is not exempt. User id 2 is the guest and is refused with 403 before that check.
 
 | Actor | Told by | Scope | Reaches | Narrowed by |
 |---|---|---|---|---|
-| Owner | `boss_user.id` on the session, and that id is not 2 | their id, named in the path | the websites that row's `user_id` is theirs | their own records |
-| Guest | user id 2, or no session | none | the sign-in the OS already offers | — |
+| Owner | `boss_user.id` on the session, and that id is not 2, and a license row for this app. The super user holds no row and still opens the app | their id, named in the path | the websites that row's `user_id` is theirs | their own records |
+| Unlicensed account | a session that is not the super user, and no license row for this app | none | the OS refusal. The app does not open | — |
+| Guest | user id 2, or no session | none | the same OS refusal | — |
 | Visitor | no session. The request never reaches Python | the short name in `/s/<short-name>/` | the published files | read only |
 
 A site is not shared. A row whose `user_id` is not the path id is absent (404), because the query is scoped. A path id that is not the caller's id is 403.

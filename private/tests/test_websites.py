@@ -15,6 +15,18 @@ from libtest import *
 get_app_module("io.bithead.websites")
 from io.bithead.websites import db, lib
 from io.bithead.websites.lib import Forbidden, RecordNotFound, ValidationError
+from lib.server import REGISTERED_APPS
+
+# Taken at import.
+registered_app = REGISTERED_APPS.get("io.bithead.websites")
+
+
+def test_registers_the_app():
+    """The bundle is registered with no feature and no role."""
+    # describe: the module has been imported
+    assert registered_app is not None, "it: registers io.bithead.websites"
+    assert registered_app.features == [], "it: names no feature"
+    assert registered_app.roles == {}, "it: names no role"
 
 
 def fresh_database():

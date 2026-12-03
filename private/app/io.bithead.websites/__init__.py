@@ -4,7 +4,7 @@
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from lib.model import User
-from lib.server import require_user
+from lib.server import register_acl, require_user
 from starlette.status import (
     HTTP_400_BAD_REQUEST,
     HTTP_403_FORBIDDEN,
@@ -17,6 +17,9 @@ from .lib import Forbidden, RecordNotFound, ValidationError
 from .model import Website, WebsiteCreate, WebsiteUpdate
 from . import lib
 
+
+# Register the app with no feature and no role.
+register_acl(__name__, None)
 
 router = APIRouter(prefix="/api/io.bithead.websites")
 

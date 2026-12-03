@@ -1,6 +1,6 @@
 # Websites — UI test coverage
 
-`plan.md` is the implementation contract. This is the coverage contract: which flows are tested, in what order, and what each one has to prove.
+`plans/01-plan.md` is the implementation contract. This is the coverage contract: which flows are tested, in what order, and what each one has to prove.
 
 A spec does not name its flow. The order and the status stay here.
 
