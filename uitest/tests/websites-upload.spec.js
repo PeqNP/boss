@@ -10,8 +10,8 @@
 
 import { test, expect } from "@playwright/test";
 import { signInAsAdmin, action, named } from "../lib/boss.js";
-import { claimDirectory, createWebsite, finishWebsites, isolateWebsites,
-         openListedWebsite, openWebsites, siteZip,
+import { adminRow, claimDirectory, createWebsite, finishWebsites,
+         isolateWebsites, openListedWebsite, openWebsites, siteZip,
          watchPageErrors } from "../lib/websites.js";
 
 const SHORT = "spec-garden";
@@ -30,8 +30,9 @@ test.describe("upload a website", () => {
     const site = await createWebsite(page, "Garden", SHORT);
 
     const list = await openWebsites(page);
+    const email = await page.evaluate(() => os.user.email);
     const doc = await openListedWebsite(
-      page, list, `Garden (${SHORT}) — not published`, "Garden"
+      page, list, adminRow("Garden", SHORT, false, email), "Garden"
     );
     await expect(named(doc, "input", "name")).toHaveValue("Garden");
     await expect(named(doc, "span", "published")).toHaveText("Not published");
@@ -52,7 +53,7 @@ test.describe("upload a website", () => {
     const website = JSON.parse(body);
     await expect(named(doc, "span", "published")).toHaveText(website.publishedAt);
     await expect(list.locator(".ui-list-box .option", {
-      hasText: `Garden (${SHORT}) — published`
+      hasText: adminRow("Garden", SHORT, true, email)
     })).toHaveCount(1);
 
     const html = await (await page.request.get(`/s/${SHORT}/`)).text();

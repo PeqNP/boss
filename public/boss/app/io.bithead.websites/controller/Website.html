@@ -6,6 +6,7 @@
       const MAX_ZIP_BYTES = 8 * 1024 * 1024;
 
       let websiteId = null;
+      let ownerUserId = null;
       let shortName = "";
       let savedName = "";
       let refusal = "";
@@ -28,6 +29,18 @@
           "didDeleteWebsite"
         ]
       );
+
+      /**
+       * The account whose site this document is changing.
+       *
+       * A super admin loads `ownerUserId` with the site. Creating, and an
+       * owner's own site, use the signed-in account.
+       *
+       * @returns {number}
+       */
+      function managedUserId() {
+        return isEmpty(ownerUserId) ? os.user.id : ownerUserId;
+      }
 
       /**
        * Shows or hides a button, and the File menu item with the same label.
@@ -158,7 +171,7 @@
           }
           else {
             website = await os.network.put(
-              `/api/io.bithead.websites/user/${os.user.id}/website/${websiteId}`,
+              `/api/io.bithead.websites/user/${managedUserId()}/website/${websiteId}`,
               { name: name }
             );
           }
@@ -182,7 +195,7 @@
         }
         try {
           await os.network.delete(
-            `/api/io.bithead.websites/user/${os.user.id}/website/${websiteId}`
+            `/api/io.bithead.websites/user/${managedUserId()}/website/${websiteId}`
           );
         }
         catch (error) {
@@ -238,7 +251,7 @@
         let website;
         try {
           website = await os.network.upload(
-            `/api/io.bithead.websites/user/${os.user.id}/website/${websiteId}/upload`,
+            `/api/io.bithead.websites/user/${managedUserId()}/website/${websiteId}/upload`,
             file
           );
         }
@@ -288,9 +301,17 @@
         }
         let website;
         try {
-          website = await os.network.get(
-            `/api/io.bithead.websites/user/${os.user.id}/website/${websiteId}`
-          );
+          if (os.isSuperUser(os.user)) {
+            website = await os.network.get(
+              `/api/io.bithead.websites/website/${websiteId}`
+            );
+            ownerUserId = website.ownerUserId;
+          }
+          else {
+            website = await os.network.get(
+              `/api/io.bithead.websites/user/${os.user.id}/website/${websiteId}`
+            );
+          }
         }
         catch (error) {
           presentRefusal(error.message);

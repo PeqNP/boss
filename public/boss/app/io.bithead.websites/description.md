@@ -8,15 +8,18 @@ Bundle ID: `io.bithead.websites`.
 
 | Actor | What they do |
 |---|---|
-| Owner | A BOSS account that holds a license. Creates a site, changes its display name, replaces its files, and deletes it. Sees and changes only the sites that account created. The super user opens the app without a license row and is an owner of the sites that account created. |
+| Super admin | BOSS user id 1. Opens the app without a license row. Sees every website. Each row names the account that created the site, by that account's email. Changes the display name, replaces the files, deletes the site, and opens the public URL of any site. A site this account creates belongs to it. |
+| Owner | A BOSS account that holds a license. Creates a site, changes its display name, replaces its files, and deletes it. Sees and changes only the sites that account created. The list does not name the owner. |
 | Unlicensed account | A signed-in account with no license. The app does not open. They are told "You do not have a license to use Websites." |
 | Visitor | Anyone who opens the public URL. Reads the static files. No account, and the page does not load BOSS. |
 
-A site is not shared and not transferred. Another BOSS account does not see it in the app. Opening the app requires a license. The public URL does not.
+A site is not shared and not transferred. The super admin sees every site. Any other account sees the sites it created. Opening the app requires a license. The public URL does not.
 
 ## What happens
 
 The owner holds a license, signs in with a BOSS account, and opens Websites. An account with no license is refused before the app opens. The app lists that account's sites by display name and short name, and whether a zip has been published. An account with no sites is shown an empty list and a way to create one.
+
+The super admin opens the same list and sees every site. Each row adds the email of the account that created it. Opening a site uses the same document. Creating a site still stores it under the signed-in account.
 
 Creating a site asks for a display name and a short name. The display name is required, up to 80 characters, and may repeat. The short name is the public address. It is 1 to 40 characters, lowercase `a-z` and hyphen, matching one or more letters separated by single hyphens (`arithmafish`, `my-site`). It is unique on the server. It is chosen at creation and stays fixed. The display name can change later. Changing it leaves the files and the public URL where they are.
 

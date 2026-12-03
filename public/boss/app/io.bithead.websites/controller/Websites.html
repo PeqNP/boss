@@ -16,21 +16,34 @@
        */
       function rowLabel(website) {
         const state = isEmpty(website.publishedAt) ? "not published" : "published";
-        return website.name + " (" + website.shortName + ") — " + state;
+        let label = website.name + " (" + website.shortName + ") — " + state;
+        if (!isEmpty(website.ownerName)) {
+          label += " — " + website.ownerName;
+        }
+        return label;
       }
 
       /**
-       * Paints the signed-in account's sites.
+       * Paints the sites this account may see.
        *
-       * Shows an error and leaves the list as it is when the request fails.
+       * A super admin sees every site. Anyone else sees the sites they
+       * created. Shows an error and leaves the list as it is when the
+       * request fails.
        */
       async function refresh() {
         const list = win.select("websites").ui;
         let websites;
         try {
-          websites = await os.network.get(
-            `/api/io.bithead.websites/user/${os.user.id}/website`
-          );
+          if (os.isSuperUser(os.user)) {
+            websites = await os.network.get(
+              "/api/io.bithead.websites/website"
+            );
+          }
+          else {
+            websites = await os.network.get(
+              `/api/io.bithead.websites/user/${os.user.id}/website`
+            );
+          }
         }
         catch (error) {
           os.ui.showError(error);
@@ -102,9 +115,9 @@
     <div class="zoom-button"></div>
   </div>
 
-  <div class="container vbox gap-10" style="width: 420px;">
+  <div class="container vbox gap-10" style="width: 640px;">
     <div class="hbox gap-10">
-      <div class="ui-list-box" style="width: 300px; height: 220px;">
+      <div class="ui-list-box" style="width: 520px; height: 220px;">
         <select name="websites"></select>
       </div>
       <div class="controls-right separated">

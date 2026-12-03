@@ -9,9 +9,9 @@
 
 import { test, expect } from "@playwright/test";
 import { signInAsAdmin, action, named } from "../lib/boss.js";
-import { claimDirectory, createWebsite, finishWebsites, isolateWebsites,
-         openListedWebsite, openWebsites, siteZip, uploadWebsite,
-         watchPageErrors, zipWithoutIndex } from "../lib/websites.js";
+import { adminRow, claimDirectory, createWebsite, finishWebsites,
+         isolateWebsites, openListedWebsite, openWebsites, siteZip,
+         uploadWebsite, watchPageErrors, zipWithoutIndex } from "../lib/websites.js";
 
 const SHORT = "spec-harbor";
 const MARKER = "websites-marker-harbor";
@@ -30,8 +30,9 @@ test.describe("a refused zip", () => {
     await uploadWebsite(page, site.id, siteZip(MARKER));
 
     const list = await openWebsites(page);
+    const email = await page.evaluate(() => os.user.email);
     const doc = await openListedWebsite(
-      page, list, `Harbor (${SHORT}) — published`, "Harbor"
+      page, list, adminRow("Harbor", SHORT, true, email), "Harbor"
     );
     await expect(named(doc, "span", "published")).not.toHaveText("Not published");
     const published = await named(doc, "span", "published").innerText();
@@ -52,7 +53,7 @@ test.describe("a refused zip", () => {
     const after = await (await page.request.get(`/s/${SHORT}/?kept=1`)).text();
     expect(after).toBe(before);
     await expect(list.locator(".ui-list-box .option", {
-      hasText: `Harbor (${SHORT}) — published`
+      hasText: adminRow("Harbor", SHORT, true, email)
     })).toHaveCount(1);
     expect(errors, errors.join("\n")).toEqual([]);
   });

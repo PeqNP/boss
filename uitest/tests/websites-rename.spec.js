@@ -9,8 +9,8 @@
 
 import { test, expect } from "@playwright/test";
 import { signInAsAdmin, docAction, named, windowByTitle } from "../lib/boss.js";
-import { createWebsite, finishWebsites, isolateWebsites, openListedWebsite,
-         openWebsites, watchPageErrors } from "../lib/websites.js";
+import { adminRow, createWebsite, finishWebsites, isolateWebsites,
+         openListedWebsite, openWebsites, watchPageErrors } from "../lib/websites.js";
 
 const SHORT = "spec-ledger";
 
@@ -26,8 +26,9 @@ test.describe("rename a website", () => {
     const site = await createWebsite(page, "Ledger", SHORT);
 
     const list = await openWebsites(page);
+    const email = await page.evaluate(() => os.user.email);
     const doc = await openListedWebsite(
-      page, list, `Ledger (${SHORT}) — not published`, "Ledger"
+      page, list, adminRow("Ledger", SHORT, false, email), "Ledger"
     );
     await expect(named(doc, "input", "name")).toHaveValue("Ledger");
     await named(doc, "input", "name").fill("Ledger Two");
@@ -39,7 +40,7 @@ test.describe("rename a website", () => {
     await expect(named(renamed, "span", "short-name-text")).toHaveText(SHORT);
     await expect(windowByTitle(page, "Ledger")).toHaveCount(0);
     await expect(list.locator(".ui-list-box .option", {
-      hasText: `Ledger Two (${SHORT}) — not published`
+      hasText: adminRow("Ledger Two", SHORT, false, email)
     })).toHaveCount(1);
 
     const record = await page.request.get(

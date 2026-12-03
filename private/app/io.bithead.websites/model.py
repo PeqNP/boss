@@ -30,3 +30,19 @@ class WebsiteUpdate(BaseModel):
     """What renaming a site sends. The short name stays where it is."""
 
     name: str
+
+
+class WebsiteDetail(BaseModel):
+    """One site plus the account that created it.
+
+    The all-sites list and the load by website id both return this.
+    An owner's list and document stay on `Website`.
+    """
+
+    id: int
+    name: str
+    shortName: str
+    publicPath: str
+    publishedAt: Optional[str]
+    ownerUserId: int
+    ownerName: str

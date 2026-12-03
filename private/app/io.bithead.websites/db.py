@@ -80,12 +80,33 @@ def websites_for_user(user_id: int) -> List[WebsiteRow]:
     )
 
 
+def websites_all() -> List[WebsiteRow]:
+    """Every site, by display name then id."""
+    return _query(
+        "SELECT id, user_id, name, short_name, published_at, created_at"
+        " FROM websites ORDER BY name, id",
+        ()
+    )
+
+
 def find_website(user_id: int, website_id: int) -> Optional[WebsiteRow]:
     """One site owned by that account, or None."""
     found = _query(
         "SELECT id, user_id, name, short_name, published_at, created_at"
         " FROM websites WHERE user_id = ? AND id = ?",
         (user_id, website_id)
+    )
+    if len(found) == 0:
+        return None
+    return found[0]
+
+
+def find_website_by_id(website_id: int) -> Optional[WebsiteRow]:
+    """One site, whichever account created it, or None."""
+    found = _query(
+        "SELECT id, user_id, name, short_name, published_at, created_at"
+        " FROM websites WHERE id = ?",
+        (website_id,)
     )
     if len(found) == 0:
         return None

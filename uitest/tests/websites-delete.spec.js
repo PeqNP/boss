@@ -9,9 +9,9 @@
 
 import { test, expect } from "@playwright/test";
 import { signInAsAdmin, docAction, windowByTitle } from "../lib/boss.js";
-import { claimDirectory, createWebsite, finishWebsites, isolateWebsites,
-         openListedWebsite, openWebsites, siteExists, siteZip, uploadWebsite,
-         watchPageErrors } from "../lib/websites.js";
+import { adminRow, claimDirectory, createWebsite, finishWebsites,
+         isolateWebsites, openListedWebsite, openWebsites, siteExists, siteZip,
+         uploadWebsite, watchPageErrors } from "../lib/websites.js";
 
 const SHORT = "spec-meadow";
 const MARKER = "websites-marker-meadow";
@@ -31,8 +31,9 @@ test.describe("delete a website", () => {
     expect(siteExists(SHORT), "the zip never reached public/s").toBe(true);
 
     const list = await openWebsites(page);
+    const email = await page.evaluate(() => os.user.email);
     const doc = await openListedWebsite(
-      page, list, `Meadow (${SHORT}) — published`, "Meadow"
+      page, list, adminRow("Meadow", SHORT, true, email), "Meadow"
     );
     await expect(docAction(doc, "delete")).toBeVisible();
     await docAction(doc, "delete").click();

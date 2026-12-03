@@ -182,14 +182,85 @@ def test_ownership():
         assert lib.get_website(2, theirs.id).name == "Theirs", \
             "it: get, rename, upload, and delete answer absent"
 
-        # describe: a path user id that is not the caller, including user id 2
-        for user_id, caller_id in ((5, 1), (2, 2), (1, 2)):
+        # describe: the guest, as the caller or as the path
+        for user_id, caller_id in ((2, 2), (1, 2)):
             with pytest.raises(Forbidden):
                 lib.check_user(user_id, caller_id)
         assert lib.get_website(1, mine.id).id == mine.id, "it: 403"
     finally:
         discard(2, theirs)
         discard(1, mine)
+
+
+def test_super_admin():
+    """User id 1 reaches every site. Another account reaches only its own."""
+    fresh_database()
+    notes_a = None
+    notes_b = None
+    alpha = None
+    try:
+        notes_a = lib.create_website(5, "Notes", "notes-a")
+        notes_b = lib.create_website(4, "Notes", "notes-b")
+        alpha = lib.create_website(6, "Alpha", "alpha")
+
+        # describe: caller 1 naming another account
+        lib.check_user(5, 1)
+        for user_id, caller_id in ((2, 1), (1, 2), (2, 2), (5, 4)):
+            with pytest.raises(Forbidden):
+                lib.check_user(user_id, caller_id)
+
+        # describe: every site
+        listed = [
+            (site.ownerUserId, site.name, site.shortName)
+            for site in lib.list_every_website()
+        ]
+        assert listed == [
+            (6, "Alpha", "alpha"),
+            (5, "Notes", "notes-a"),
+            (4, "Notes", "notes-b"),
+        ], "it: returns every account, ordered by name then id"
+        assert [site.id for site in lib.list_websites(5)] == [notes_a.id], \
+            "it: one account's list omits the other"
+        found = lib.get_any_website(alpha.id)
+        assert found.ownerUserId == 6, "it: a load by id names the owner"
+        assert found.ownerName == "6", "it: the label is the user id"
+        with pytest.raises(RecordNotFound):
+            lib.get_any_website(0)
+
+        # describe: the owner label
+        assert lib.owner_label(5, {5: "ada@bithead.io"}) == "ada@bithead.io", \
+            "it: a lookup hit returns the email"
+        assert lib.owner_label(9, {}) == "9", \
+            "it: a missing account returns the user id"
+        assert lib.owner_label(9, {9: "  "}) == "9", \
+            "it: a blank email returns the user id"
+
+        # describe: acting with the owner's user id
+        assert lib.get_website(5, notes_a.id).name == "Notes"
+        renamed = lib.rename_website(5, notes_a.id, "Notes Two")
+        assert renamed.name == "Notes Two", "it: rename answers the row"
+        published = lib.publish_website(
+            5,
+            notes_a.id,
+            zip_of({"index.html": "<html></html>"})
+        )
+        assert published.publishedAt is not None, "it: upload answers the row"
+        with pytest.raises(RecordNotFound):
+            lib.get_website(4, notes_a.id)
+        with pytest.raises(RecordNotFound):
+            lib.rename_website(4, notes_a.id, "Taken")
+        with pytest.raises(RecordNotFound):
+            lib.publish_website(4, notes_a.id, b"nope")
+        with pytest.raises(RecordNotFound):
+            lib.delete_website(4, notes_a.id)
+        assert lib.get_website(5, notes_a.id).name == "Notes Two", \
+            "it: get, rename, upload, and delete with another id answer absent"
+        lib.delete_website(5, notes_a.id)
+        notes_a = None
+    finally:
+        discard(6, alpha)
+        discard(4, notes_b)
+        discard(5, notes_a)
 
 
 def test_create_and_rename():

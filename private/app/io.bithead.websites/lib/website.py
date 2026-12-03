@@ -10,8 +10,10 @@ import shutil
 
 from datetime import datetime, timezone
 
+from lib.server import ADMIN_USER_ID
+
 from .. import db
-from ..model import Website
+from ..model import Website, WebsiteDetail
 from .exception import *
 from .publish import _accept, site_directory
 
@@ -25,12 +27,15 @@ SHORT_NAME = re.compile(r"^[a-z]+(-[a-z]+)*$")
 
 
 def check_user(user_id: int, caller_id: int) -> None:
-    """Refuse a path user id that is not the caller, and refuse the guest.
+    """Refuse the guest, and refuse a path user id another account named.
 
-    User id 1 is not exempt. User id 2 is refused even when the path matches.
+    Caller 1 may name any user id except 2. User id 2 is refused even when
+    the path matches.
     """
     if caller_id == GUEST_USER_ID or user_id == GUEST_USER_ID:
         raise Forbidden("Sign in to manage websites.")
+    if caller_id == ADMIN_USER_ID:
+        return
     if user_id != caller_id:
         raise Forbidden("Can not access another user's resource")
 
@@ -38,6 +43,31 @@ def check_user(user_id: int, caller_id: int) -> None:
 def list_websites(user_id: int) -> list:
     """The sites one account owns."""
     return [_website(row) for row in db.websites_for_user(user_id)]
+
+
+def list_every_website() -> list:
+    """Every site, with the account that created it.
+
+    `ownerName` is the user id. The route replaces it with the email from
+    the account lookup.
+    """
+    return [_detail(row) for row in db.websites_all()]
+
+
+def get_any_website(website_id: int) -> WebsiteDetail:
+    """One site, whichever account created it."""
+    row = db.find_website_by_id(website_id)
+    if row is None:
+        raise RecordNotFound("That website was not found.")
+    return _detail(row)
+
+
+def owner_label(user_id: int, found: dict) -> str:
+    """The account email, or the user id when the lookup has no row."""
+    email = found.get(user_id)
+    if email is None or str(email).strip() == "":
+        return str(user_id)
+    return str(email)
 
 
 def create_website(user_id: int, name: str, short_name: str) -> Website:
@@ -129,6 +159,18 @@ def _website(row: db.WebsiteRow) -> Website:
         shortName=row.short_name,
         publicPath=f"/s/{row.short_name}/",
         publishedAt=row.published_at
+    )
+
+
+def _detail(row: db.WebsiteRow) -> WebsiteDetail:
+    return WebsiteDetail(
+        id=row.id,
+        name=row.name,
+        shortName=row.short_name,
+        publicPath=f"/s/{row.short_name}/",
+        publishedAt=row.published_at,
+        ownerUserId=row.user_id,
+        ownerName=owner_label(row.user_id, {})
     )
 
 

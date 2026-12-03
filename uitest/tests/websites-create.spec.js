@@ -10,7 +10,7 @@
 import { test, expect } from "@playwright/test";
 import { signInAsAdmin, action, docAction, named, settled,
          windowByTitle } from "../lib/boss.js";
-import { finishWebsites, isolateWebsites, openWebsites,
+import { adminRow, finishWebsites, isolateWebsites, openWebsites,
          watchPageErrors } from "../lib/websites.js";
 
 const SHORT = "spec-notes";
@@ -57,8 +57,9 @@ test.describe("create a website", () => {
     await expect(named(doc, "fieldset", "files").locator("button[name='upload-btn']"))
       .toBeVisible();
     await expect(doc.locator(".controls button[name='upload-btn']")).toHaveCount(0);
+    const email = await page.evaluate(() => os.user.email);
     await expect(list.locator(".ui-list-box .option", {
-      hasText: `Notes (${SHORT}) — not published`
+      hasText: adminRow("Notes", SHORT, false, email)
     })).toHaveCount(1);
 
     expect(errors, errors.join("\n")).toEqual([]);

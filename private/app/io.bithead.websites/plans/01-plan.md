@@ -19,24 +19,25 @@ Derived from [`description.md`](/public/boss/app/io.bithead.websites/description
 
 ## Roles & Access
 
-No `Role` enum. The app registers itself with no feature, and opening it requires a license. The super user opens it without a license row. A published site at `/s/<short-name>/` does not require one. A signed-in account is the owner of the rows it created. `@require_user()` is the guard. `check_user(userId, boss_user)` is the same check the workspace routes use: the id in the path is the caller's id, and user id 1 is not exempt. User id 2 is the guest and is refused with 403 before that check.
+No `Role` enum. The app registers itself with no feature, and opening it requires a license. The super user opens it without a license row. A published site at `/s/<short-name>/` does not require one. A signed-in account is the owner of the rows it created. `@require_user()` is the guard on an owner's routes. `check_user(userId, boss_user)` refuses the guest. Caller 1 may name any user id except 2. Any other caller must name their own id. User id 2 is refused with 403.
 
 | Actor | Told by | Scope | Reaches | Narrowed by |
 |---|---|---|---|---|
-| Owner | `boss_user.id` on the session, and that id is not 2, and a license row for this app. The super user holds no row and still opens the app | their id, named in the path | the websites that row's `user_id` is theirs | their own records |
+| Super admin | BOSS user id 1 | any user id named in the path, and `GET /website` | every website | a site they create has `user_id` 1. Path user id 2 stays refused |
+| Owner | `boss_user.id` on the session, and that id is not 1 or 2, and a license row for this app | their id, named in the path | the websites that row's `user_id` is theirs | their own records |
 | Unlicensed account | a session that is not the super user, and no license row for this app | none | the OS refusal. The app does not open | — |
 | Guest | user id 2, or no session | none | the same OS refusal | — |
 | Visitor | no session. The request never reaches Python | the short name in `/s/<short-name>/` | the published files | read only |
 
-A site is not shared. A row whose `user_id` is not the path id is absent (404), because the query is scoped. A path id that is not the caller's id is 403.
+A site is not shared. A row whose `user_id` is not the path id is absent (404). The query is scoped to the path id. Caller 1 may name any path user id except 2. Any other caller who names a different id receives 403.
 
 ### Who reaches each page
 
 | Controller | Audience | What opens it |
 |---|---|---|
 | `Application` | Owner, Guest | Launch |
-| `Websites` | Owner | `applicationDidStart` when `os.isGuestUser(os.user)` is false, and `userDidSignIn` |
-| `Website` | Owner | Add, Open, double-click, `websites://site/<id>`, `https://<host>/a/websites/site/<id>` |
+| `Websites` | Owner, Super admin | `applicationDidStart` when `os.isGuestUser(os.user)` is false, and `userDidSignIn` |
+| `Website` | Owner, Super admin | Add, Open, double-click, `websites://site/<id>`, `https://<host>/a/websites/site/<id>` |
 
 A guest is not offered `Websites`. A deep link still opens `Website`. The route then answers 401 or 403, and the window shows that answer. Sign-out closes the app because it is `secure`.
 

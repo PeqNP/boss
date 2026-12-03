@@ -163,7 +163,31 @@ export function watchPageErrors(page) {
  * @param {string} shortName
  */
 export async function createWebsite(page, name, shortName) {
-  const response = await page.request.post(`${API}/user/1/website`, {
+  return createWebsiteFor(page, 1, name, shortName);
+}
+
+/**
+ * The list text a super admin sees for a site.
+ *
+ * @param {string} name
+ * @param {string} shortName
+ * @param {boolean} published
+ * @param {string} email - The account that created the site
+ * @returns {string}
+ */
+export function adminRow(name, shortName, published, email) {
+  const state = published ? "published" : "not published";
+  return `${name} (${shortName}) — ${state} — ${email}`;
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {number} userId
+ * @param {string} name
+ * @param {string} shortName
+ */
+export async function createWebsiteFor(page, userId, name, shortName) {
+  const response = await page.request.post(`${API}/user/${userId}/website`, {
     data: { name, shortName }
   });
   const body = await response.text();

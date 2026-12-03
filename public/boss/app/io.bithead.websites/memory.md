@@ -1,6 +1,6 @@
 # Session Memory — Websites
 
-The built app is done. Its contract is [01-plan.md](../../../../private/app/io.bithead.websites/plans/01-plan.md). [02-license.md](../../../../private/app/io.bithead.websites/plans/02-license.md) is done. No stage remains.
+The built app is done. Its contract is [01-plan.md](../../../../private/app/io.bithead.websites/plans/01-plan.md). [02-license.md](../../../../private/app/io.bithead.websites/plans/02-license.md) and [03-super-admin.md](../../../../private/app/io.bithead.websites/plans/03-super-admin.md) are done. No stage remains.
 
 ## Watch out for
 
@@ -9,7 +9,8 @@ The built app is done. Its contract is [01-plan.md](../../../../private/app/io.b
 - Choosing the zip marks the document dirty, because every `input` does. The file input's change handler is assigned in `viewDidAppear`, after the OS wraps the input, and it puts the flag back to whether the display name changed.
 - The list and the document call the routes. `configure` stores the id, and `viewDidLoad` loads the site. A controller change is a page reload. A Python change is live after `bin/restart`.
 - A rule lives in the module named for it: `exception.py`, `link.py`, `publish.py`, `website.py`. `lib/__init__.py` re-exports each with `*`. `publish_website` records `published_at` and calls `_accept`.
-- `Website` is the only response shape. `WebsiteCreate` is `{name, shortName}` and `WebsiteUpdate` is `{name}`. They stay subsets. A create carries the name and the short name. A rename carries the name.
+- `Website` is the owner's response shape. `WebsiteDetail` adds `ownerUserId` and `ownerName` for `GET /website` and `GET /website/{id}`. `WebsiteCreate` is `{name, shortName}` and `WebsiteUpdate` is `{name}`. They stay subsets. A create carries the name and the short name. A rename carries the name.
+- Caller 1 may name any path user id except 2. `GET /website` is `@require_admin()`. `ownerName` is the email from `lookup_users`, or the user id when that account is gone. The list appends `ownerName` when the payload has one. A super admin's document stores `ownerUserId` from the load and uses it on rename, upload, and delete. Create still posts `/user/${os.user.id}/website`.
 - Delete is in the controls from the start, then hidden until the first save. The File menu is generated once, so Delete's option is hidden by its label. Upload sits under the zip field, outside the controls, and the files fieldset hides it until the first save. Visit sits under the public URL and opens that URL in a new tab. The address fieldset hides it until the first save.
 - `UIListBox.hasSelectedOption` reports a selection on a single-select list with no rows. `refresh` enables Open from `rows.length`.
 - The list sets the document's delegate when Add or Open shows a site. A document opened without that delegate does not reload the list after a save, an upload, or a delete.
