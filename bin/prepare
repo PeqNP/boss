@@ -55,6 +55,11 @@ if [[ "$SERVER" == "" ]]; then
     usage
 fi
 
+if [ ! -x "$HOME/.swiftly/bin/swift" ]; then
+    echo "Run bin/swift-sdk before building for Linux." >&2
+    exit 1
+fi
+
 echo "Installing BOSS to ($SERVER)"
 
 echo "Exporting Godot projects..."
@@ -65,15 +70,31 @@ source $HOME/.venv/bin/activate
 cd -
 cd server/web
 if $CLEAN_FIRST; then
-    swift package clean
+    env -u TOOLCHAINS PATH="$HOME/.swiftly/bin:$PATH" swift package clean
     rm -rf .build/
 fi
 
 echo "Building..."
-swift build --swift-sdk aarch64-swift-linux-musl -c release -Xswiftc -whole-module-optimization -Xswiftc -gnone
+env -u TOOLCHAINS PATH="$HOME/.swiftly/bin:$PATH" swift package resolve
+# Vapor 4.117 pads an OTP with String(repeatElement:), which the static Linux
+# SDK rejects. The checkout is replaced on a clean build, so patch it here.
+python3 - <<'PY'
+from pathlib import Path
+import sys
+path = Path(".build/checkouts/vapor/Sources/Vapor/Security/OTP.swift")
+old = 'String(repeatElement("0", count: self.digits.rawValue - number.count))'
+new = 'String(repeating: "0", count: self.digits.rawValue - number.count)'
+text = path.read_text()
+if old in text:
+    path.chmod(path.stat().st_mode | 0o200)
+    path.write_text(text.replace(old, new, 1))
+elif new not in text:
+    sys.exit("vapor OTP.swift has no padding expression to replace")
+PY
+env -u TOOLCHAINS PATH="$HOME/.swiftly/bin:$PATH" swift build --swift-sdk aarch64-swift-linux-musl -c release -Xswiftc -whole-module-optimization -Xswiftc -gnone
 # Use this, over the one above, if installing on a dev machine where you wish
 # to include debug symbols.
-#swift build --swift-sdk aarch64-swift-linux-musl -c release -Xswiftc -whole-module-optimization
+#env -u TOOLCHAINS PATH="$HOME/.swiftly/bin:$PATH" swift build --swift-sdk aarch64-swift-linux-musl -c release -Xswiftc -whole-module-optimization
 if [ $? -eq 0 ]; then
     echo "Successfully built boss"
 else

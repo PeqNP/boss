@@ -1,5 +1,5 @@
 {
-  "originHash" : "adae424b702a53bef0a9e450a1a5c40155e04901e8482f33d9ded09a24641a93",
+  "originHash" : "84ea3425f5514faf0838914abed4f83b0849cb18088ae87cf6ee27bf0a9e79ca",
   "pins" : [
     {
       "identity" : "async-kit",
@@ -137,15 +137,6 @@
       }
     },
     {
-      "identity" : "swiftotp",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/lachlanbell/SwiftOTP.git",
-      "state" : {
-        "revision" : "9660551ea3df153c3cbacfa34ac3abbec73a8b84",
-        "version" : "3.0.2"
-      }
-    },
-    {
       "identity" : "xctest-dynamic-overlay",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/pointfreeco/xctest-dynamic-overlay",
@@ -159,8 +150,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/jpsim/Yams.git",
       "state" : {
-        "revision" : "3d6871d5b4a5cd519adf233fbb576e0a2af71c17",
-        "version" : "5.4.0"
+        "revision" : "a2bfbce1e81b25c497111762e8082d1062c9cee0",
+        "version" : "6.3.0"
       }
     }
   ],

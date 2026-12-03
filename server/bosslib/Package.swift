@@ -12,9 +12,9 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/vapor/jwt-kit", from: "4.3.13"),
         .package(url: "https://github.com/vapor/sqlite-kit", from: "4.5.2"),
-        .package(url: "https://github.com/jpsim/Yams.git", from: "5.3.1"),
+        .package(url: "https://github.com/jpsim/Yams.git", from: "6.2.2"),
         .package(url: "https://github.com/pointfreeco/swift-custom-dump", from: "1.0.0"),
-        .package(url: "https://github.com/lachlanbell/SwiftOTP.git", .upToNextMinor(from: "3.0.0"))
+        .package(path: "../SwiftOTP")
     ],
     targets: [
         .target(name: "CBcrypt"),

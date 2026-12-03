@@ -1,5 +1,5 @@
 {
-  "originHash" : "462c7fc8b9104321e0e5cbb1b11f047613ab0d3bfc012d68d038d4d9565b4b9d",
+  "originHash" : "43c25a86e47cc722d3b3f0e63dfec9ab3f7d9a2f6feb7546ab87e12ded68c095",
   "pins" : [
     {
       "identity" : "async-http-client",
@@ -317,15 +317,6 @@
       }
     },
     {
-      "identity" : "swiftotp",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/lachlanbell/SwiftOTP.git",
-      "state" : {
-        "revision" : "9660551ea3df153c3cbacfa34ac3abbec73a8b84",
-        "version" : "3.0.2"
-      }
-    },
-    {
       "identity" : "vapor",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vapor/vapor.git",
@@ -357,8 +348,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/jpsim/Yams.git",
       "state" : {
-        "revision" : "3d6871d5b4a5cd519adf233fbb576e0a2af71c17",
-        "version" : "5.4.0"
+        "revision" : "a2bfbce1e81b25c497111762e8082d1062c9cee0",
+        "version" : "6.3.0"
       }
     }
   ],

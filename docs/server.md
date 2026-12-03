@@ -17,54 +17,21 @@ BOSS is designed to run on arm64 Ubuntu 24.04. I see no reason why it could not 
 
 Building of the Swift+Vapor server is done via cross-compilation on macOS.
 
-Install Swiftly. This allows you to install any version of Swift.
+`bin/swift-sdk` updates swiftly, then installs the Swift release Xcode reports and that release's static Linux SDK. It removes every other toolchain and SDK. The release comes from `xcrun swift --version` with `TOOLCHAINS` unset. The shell profile is left unchanged.
 
 ```bash
-curl -O https://download.swift.org/swiftly/darwin/swiftly.pkg && \
-installer -pkg swiftly.pkg -target CurrentUserHomeDirectory && \
-~/.swiftly/bin/swiftly init --quiet-shell-followup && \
-. "${SWIFTLY_HOME_DIR:-~/.swiftly}/env.sh" && \
-hash -r
+bin/swift-sdk
 ```
 
-> Please use the same version of `swift` that Xcode uses. You check the version using `xcrun swift --version`, but I've found it isn't accurate. The only way to check is running `/bin/prepare` and seeing the version mismatch.
-
-Install cross-compilation tools for Linux
-
-```bash
-swift sdk install https://download.swift.org/swift-6.2.1-release/static-sdk/swift-6.2.1-RELEASE/swift-6.2.1-RELEASE_static-linux-0.0.1.artifactbundle.tar.gz --checksum 08e1939a504e499ec871b36826569173103e4562769e12b9b8c2a50f098374ad
-swiftly install 6.2.1
-swiftly use 6.2.1
-```
-
-Use the latest version of swift.
-
-```bash
-. "/Users/ericchamberlain/.swiftly/env.sh"
-```
-
-To list sdks
-
-```bash
-swift sdk list
-```
-
-To remove an SDK
-
-```bash
-swift sdk remove <name>
-```
-
-I've noticed that many of the build warnings disappear if you remove all SDKs but one.
-
-> You can [download the latest release](https://www.swift.org/install/linux/ubuntu/22_04/#latest) from Swift.
+`bin/prepare` builds the server with that toolchain and uploads the binary.
 
 ### Cleaning
 
 Sometimes the build gets stuck. Do this to clean the build:
 
 ```
-$ swift package clean
+$ cd server/web
+$ env -u TOOLCHAINS PATH="$HOME/.swiftly/bin:$PATH" swift package clean
 $ rm -rf .build
 ```
 

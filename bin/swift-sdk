@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+#
+# Match the Linux cross-compile to the Swift release Xcode has.
+#
+# Updates swiftly from the swift.org package, installs that release, installs
+# its static Linux SDK, and removes every other toolchain and SDK. Reads the
+# release from `xcrun swift --version` with TOOLCHAINS unset. Leaves the shell
+# profile unchanged.
+#
+# Usage:
+#   bin/swift-sdk
+#
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+SWIFTLY_PKG = "https://download.swift.org/swiftly/darwin/swiftly.pkg"
+INSTALL_PAGE = "https://www.swift.org/install/macos/"
+HOME = os.path.expanduser("~")
+SWIFTLY = os.path.join(HOME, ".swiftly", "bin", "swiftly")
+SWIFT = os.path.join(HOME, ".swiftly", "bin", "swift")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def env():
+    """swiftly's environment: TOOLCHAINS unset, swiftly's bin first on PATH."""
+    cleaned = os.environ.copy()
+    cleaned.pop("TOOLCHAINS", None)
+    bindir = os.path.join(HOME, ".swiftly", "bin")
+    cleaned["PATH"] = bindir + os.pathsep + cleaned.get("PATH", "")
+    return cleaned
+
+
+def run(args, check=True):
+    """Run a command from the repo root and return its completed process.
+
+    Output is printed as it arrives. The completed process keeps that output.
+    """
+    print("+ " + " ".join(args), flush=True)
+    proc = subprocess.Popen(
+        args, env=env(), cwd=ROOT, text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    chunks = []
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+        chunks.append(line)
+    code = proc.wait()
+    result = subprocess.CompletedProcess(args, code, "".join(chunks), "")
+    if check and code != 0:
+        sys.exit(code)
+    return result
+
+
+def json_body(text):
+    """The JSON object in a swiftly listing, after its status banner."""
+    start = text.find("{")
+    if start < 0:
+        sys.exit("swiftly list did not return JSON")
+    return json.loads(text[start:])
+
+
+def update_swiftly():
+    """Install the current swiftly package from swift.org."""
+    print("Updating swiftly...")
+    with tempfile.TemporaryDirectory() as tmp:
+        pkg = os.path.join(tmp, "swiftly.pkg")
+        run(["curl", "-fL", "--retry", "3", "-o", pkg, SWIFTLY_PKG])
+        run(["installer", "-pkg", pkg, "-target", "CurrentUserHomeDirectory"])
+    if not os.path.isfile(SWIFTLY):
+        sys.exit(f"swiftly is not at {SWIFTLY} after the package install")
+    run([
+        SWIFTLY, "init",
+        "--skip-install",
+        "--no-modify-profile",
+        "--quiet-shell-followup",
+        "--assume-yes",
+    ])
+
+
+def xcode_swift_version():
+    """The Swift release Xcode's compiler reports."""
+    result = subprocess.run(
+        ["xcrun", "swift", "--version"],
+        check=True, env=env(), text=True,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    match = re.search(r"Apple Swift version (\d+\.\d+(?:\.\d+)?)", result.stdout)
+    if match is None:
+        sys.exit("xcrun swift --version did not name a release:\n" + result.stdout)
+    return match.group(1)
+
+
+def install_toolchain(version):
+    """Install the release and select it, then remove the other toolchains."""
+    result = run([SWIFTLY, "install", version, "--use", "--assume-yes"], check=False)
+    if result.returncode != 0:
+        sys.exit(f"swiftly install {version} failed")
+    run([SWIFTLY, "use", version, "--global-default", "--assume-yes"])
+    version_file = os.path.join(ROOT, ".swift-version")
+    with open(version_file, "w") as handle:
+        handle.write(version + "\n")
+
+    listed = json_body(run([SWIFTLY, "list", "--format", "json"]).stdout)
+    for item in listed["toolchains"]:
+        spec = item["version"]
+        if spec.get("type") == "system":
+            continue
+        name = spec["name"]
+        if name == version:
+            continue
+        run([SWIFTLY, "uninstall", name, "--assume-yes"])
+
+
+def static_linux_sdk(version):
+    """The swift.org install command for this release's static Linux SDK."""
+    import urllib.request
+    request = urllib.request.Request(INSTALL_PAGE, headers={"User-Agent": "boss"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        page = response.read().decode()
+    pattern = (
+        r"swift sdk install "
+        r"(https://download\.swift\.org/swift-" + re.escape(version) +
+        r"-release/static-sdk/swift-" + re.escape(version) +
+        r"-RELEASE/swift-" + re.escape(version) +
+        r"-RELEASE_static-linux-\S+?\.artifactbundle\.tar\.gz)"
+        r" --checksum ([0-9a-f]{64})"
+    )
+    match = re.search(pattern, page)
+    if match is None:
+        sys.exit(
+            f"swift.org has no static Linux SDK install command for {version}"
+        )
+    return match.group(1), match.group(2)
+
+
+def sdk_present(output):
+    """The install output says this SDK is already present."""
+    text = output.lower()
+    return "already installed" in text or "already included" in text
+
+
+def listed_sdk_names():
+    """SDK ids printed by `swift sdk list`."""
+    listed = run([SWIFT, "sdk", "list"], check=False)
+    if listed.returncode != 0:
+        sys.exit("swift sdk list failed")
+    names = []
+    for line in listed.stdout.splitlines():
+        name = line.strip()
+        if name.startswith("swift-") and " " not in name:
+            names.append(name)
+    return names
+
+
+def install_sdk(version):
+    """Install this release's static Linux SDK and remove the other SDKs.
+
+    An SDK that is already listed is left in place. `swift sdk install`
+    exits with an error when the bundle is already present.
+    """
+    url, checksum = static_linux_sdk(version)
+    bundle = os.path.basename(url)
+    suffix = ".artifactbundle.tar.gz"
+    if bundle.endswith(suffix):
+        bundle = bundle[: -len(suffix)]
+    if bundle not in listed_sdk_names():
+        result = run(
+            [SWIFT, "sdk", "install", url, "--checksum", checksum],
+            check=False,
+        )
+        if result.returncode != 0 and not sdk_present(result.stdout):
+            sys.exit("swift sdk install failed")
+    for name in listed_sdk_names():
+        if name == bundle:
+            continue
+        run([SWIFT, "sdk", "remove", name])
+    print(f"Linux SDK {bundle}")
+
+
+def main():
+    if sys.platform != "darwin":
+        sys.exit("bin/swift-sdk updates the macOS cross-compile toolchain")
+    if len(sys.argv) > 1:
+        sys.exit("Usage: bin/swift-sdk")
+    update_swiftly()
+    version = xcode_swift_version()
+    print(f"Xcode Swift {version}")
+    install_toolchain(version)
+    install_sdk(version)
+    run([SWIFT, "--version"])
+    run([SWIFT, "sdk", "list"])
+
+
+if __name__ == "__main__":
+    main()
