@@ -1625,27 +1625,6 @@ def set_employee_user(employee_id: int, user_id: Optional[int]) -> int:
     )
 
 
-def get_jobs_for_employee(employee_id: int, date: str) -> List[ScheduleJobRow]:
-    """One employee's work on one day."""
-    return _all_as(
-        ScheduleJobRow,
-        f"""
-                   SELECT j.id, j.job_code, j.job_type_id,
-                          jt.name AS job_type_name,
-                          j.scheduled_date, j.scheduled_time, j.duration_minutes,
-                          j.status, j.payment_status,
-                          {CONTACT_VALUE(1)} AS name
-                   FROM scheduled_jobs j
-                   JOIN job_types jt ON jt.id = j.job_type_id
-                   JOIN job_employees je ON je.job_id = j.id
-                   WHERE je.employee_id = ? AND j.scheduled_date = ?
-                     AND j.status != 'cancelled'
-                   ORDER BY j.scheduled_time, j.id
-                   """,
-        (employee_id, date)
-    )
-
-
 def insert_employee(
     business_id: int,
     first_name: str,
@@ -2953,6 +2932,27 @@ def get_scheduled_jobs(
                    ORDER BY j.scheduled_date, j.scheduled_time, j.id
                    """,
         (business_id, from_date, to_date)
+    )
+
+
+def get_jobs_for_employee(employee_id: int, date: str) -> List[ScheduleJobRow]:
+    """One employee's work on one day."""
+    return _all_as(
+        ScheduleJobRow,
+        f"""
+                   SELECT j.id, j.job_code, j.job_type_id,
+                          jt.name AS job_type_name,
+                          j.scheduled_date, j.scheduled_time, j.duration_minutes,
+                          j.status, j.payment_status,
+                          {CONTACT_VALUE(1)} AS name
+                   FROM scheduled_jobs j
+                   JOIN job_types jt ON jt.id = j.job_type_id
+                   JOIN job_employees je ON je.job_id = j.id
+                   WHERE je.employee_id = ? AND j.scheduled_date = ?
+                     AND j.status != 'cancelled'
+                   ORDER BY j.scheduled_time, j.id
+                   """,
+        (employee_id, date)
     )
 
 
